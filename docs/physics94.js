@@ -46,15 +46,19 @@ function bounce(o,nx,ny){
 }
 /* $C1B8-$C538: a shot always goes at the net, whichever way he faces. `aim` (0-7, or 8 for none) picks the spot: x, height */
 const NET=264,SPOT=[[0,12],[16,12],[16,6],[16,0],[0,0],[-16,0],[-16,6],[-16,12],[0,6]];
-const WINDUP=28,rand=n=>Math.floor(Math.random()*n),either=n=>rand(2*n)-n;
-/* one pass of the wind-up. s = {tick, load, aim}; returns true on the pass the puck leaves */
+/* The wind-up runs on the animation's position ($5A), which moves 4 at a time, once per drawing (about 5 passes each).
+   Holding builds power for the first four drawings, about 20 passes. Letting go skips to the mirrored drawing on the way
+   down (step = 28 - step), so a quick tap leaves within a pass or two and a full slap shot takes about 35. */
+const WINDUP=28,DRAWING=5,rand=n=>Math.floor(Math.random()*n),either=n=>rand(2*n)-n;
+/* one pass of the wind-up. s comes from startShot(); returns true on the pass the puck leaves */
 function windup(s,dir,released,r){
-  if(s.tick>=WINDUP)return true;
+  if(s.step>=WINDUP)return true;
   if(dir>=0)s.aim=dir;
-  if(s.tick<16){s.load++;if(r.power<20?s.tick>8:released)s.tick=WINDUP-s.tick}   // weak shooters can't hold a slap shot
-  s.tick++;return false;
+  if(s.step<16){s.load++;if(r.power<20?s.step>8:released)s.step=WINDUP-s.step}   // weak shooters can't hold a slap shot
+  if(--s.left<=0){s.step+=4;s.left=DRAWING}
+  return false;
 }
-const startShot=()=>({tick:0,load:15,aim:8});
+const startShot=()=>({step:0,left:DRAWING,load:15,aim:8});
 /* up = 1 attacking up the rink, -1 down. Sets the puck's velocity. */
 function shoot(o,up,s,r,energy,backhand){
   let load=s.load;if(backhand)load-=load>>2;
