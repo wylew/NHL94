@@ -401,7 +401,7 @@ static void draw_play(void)
     text(30, y + 12, "While you play, open the settings menu:", GOLD, 1);
     key_cap(30, y + 32, "`"); text(56, y + 32, "the key above Tab", WHITE, 1);
     text(176, y + 32, "or", DIM, 1);
-    text(200, y + 32, "hold", WHITE, 1); key_cap(230, y + 32, "Back"); text(268, y + 32, "and press", WHITE, 1); key_cap(328, y + 32, "Y"); text(350, y + 32, "on a controller", WHITE, 1);
+    key_cap(200, y + 32, "Select"); text(254, y + 32, "on a controller (View on newer Xbox pads)", WHITE, 1);
     text(30, y + 52, "The game freezes while it's open, and changes show right away: widescreen, smoother", SOFT, 1);
     text(30, y + 65, "animation, high refresh rates, HD rink and more. They're also on the Settings page here.", SOFT, 1);
 }
@@ -448,7 +448,7 @@ static void draw_settings(void)
     }
     int i = s_focus - ID_SET;
     if (i >= 0 && i < SETTINGS_N) wrapped(28, 276, 584, s_set[i].help, ICE);
-    text(28, 296, "In the game: press ` (above Tab), or hold Back and press Y.", GOLD, 1);
+    text(28, 296, "In the game: press ` (above Tab), or Select on a controller.", GOLD, 1);
 }
 
 static void draw_help(void)
@@ -464,7 +464,7 @@ static void draw_help(void)
     box(354, 52, 270, 126, PANEL); frame(354, 52, 270, 126, LINE); text(366, 62, "While you play", ICE, 1);
     for (int i = 0; i < LEN(KEYS); i++) { int y = 80 + i * 16; key_cap(366, y, KEYS[i][0]); text(404, y, KEYS[i][1], i ? SOFT : GOLD, 1); }
     box(16, 186, 608, 90, PANEL); frame(16, 186, 608, 90, LINE); text(28, 196, "Good to know", ICE, 1);
-    text(28, 213, "On a controller, Back and Y opens the settings menu. LB saves your place, RB goes back to it.", SOFT, 1);
+    text(28, 213, "On a controller, Select opens the settings menu. LB saves your place, RB goes back to it.", SOFT, 1);
     text(28, 227, "Changing settings never changes how the game plays. Rules, physics and AI are the original code.", SOFT, 1);
     text(28, 241, "ROMs, saves and settings stay in this folder, under data. Copy that folder to back them up.", SOFT, 1);
     text(28, 255, "The finished games are made from your ROMs, so keep them to yourself.", SOFT, 1);

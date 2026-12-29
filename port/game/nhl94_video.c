@@ -171,16 +171,25 @@ void nhl94_dev_frame(void)
     const uint8_t *k = SDL_GetKeyboardState(&n);
     if (!k) return;
 #define PRESSED(sc) (k[sc] && !prev[sc])
-    /* Controllers: hold Back and press Y to toggle; D-pad + A while open. */
-    enum { P_TOGGLE, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_A, P_N };
+    /* Controllers: tap Select (SDL calls it Back) to open or close; D-pad or left stick, A and B while open. */
+    enum { P_TOGGLE, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_A, P_B, P_N };
     int pad[P_N] = {0};
     static int prev_pad[P_N];
     for (int j = 0; j < SDL_NumJoysticks(); j++) {
         if (!SDL_IsGameController(j)) continue;
         SDL_GameController *c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(j));
         if (!c) continue;
-        int back = SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_BACK);
-        pad[P_TOGGLE] |= back && SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_Y);
+        /* A tap counts when it's let go, and only if nothing else was pressed with it: Select+RB and Select+R3 are
+         * the engine's save list and rewind. */
+        static uint8_t down[16], alone[16]; int slot = j & 15;
+        if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_BACK)) {
+            if (!down[slot]) down[slot] = alone[slot] = 1;
+            for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++)
+                if (b != SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(c, (SDL_GameControllerButton)b)) alone[slot] = 0;
+        } else { if (down[slot] && alone[slot]) pad[P_TOGGLE] = 1; down[slot] = 0; }
+        int sx = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), sy = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
+        if (abs(sx) > 18000 || abs(sy) > 18000) pad[abs(sx) > abs(sy) ? (sx < 0 ? P_LEFT : P_RIGHT) : (sy < 0 ? P_UP : P_DOWN)] = 1;
+        pad[P_B]      |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_B);
         pad[P_UP]     |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_UP);
         pad[P_DOWN]   |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
         pad[P_LEFT]   |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
@@ -189,7 +198,7 @@ void nhl94_dev_frame(void)
     }
 #define PADP(i) (pad[i] && !prev_pad[i])
     if (PRESSED(SDL_SCANCODE_GRAVE) || PADP(P_TOGGLE)) { s_open = !s_open; s_menu = 0; s_sel = 0; }
-    else if (s_open && PRESSED(SDL_SCANCODE_ESCAPE)) {          /* back, then close */
+    else if (s_open && (PRESSED(SDL_SCANCODE_ESCAPE) || PADP(P_B))) {          /* back, then close */
         if (s_menu) { s_menu = 0; s_sel = 0; } else s_open = 0;
     }
     if (s_open) {
@@ -220,8 +229,7 @@ void nhl94_dev_frame(void)
         for (int j = 0; j < SDL_NumJoysticks() && !held; j++) {
             if (!SDL_IsGameController(j)) continue;
             SDL_GameController *c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(j));
-            if (c) held |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_BACK) |
-                           SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_Y);
+            if (c) held |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_BACK);
         }
         static int was_open;
         if (was_open && !s_open) release_wait = 1;
@@ -689,7 +697,7 @@ static int menu_lines(char lines[][64])
         else
             snprintf(lines[n++], 64, "%c%s", i == s_sel ? '>' : ' ', items[i].label);
     }
-    snprintf(lines[n++], 64, "ESC BACK  ` OR BACK+Y CLOSE");
+    snprintf(lines[n++], 64, "ESC/B BACK  `/SELECT CLOSE");
     return n;
 }
 

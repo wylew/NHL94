@@ -1,5 +1,5 @@
 diff --git a/runner/main.c b/runner/main.c
-index 60a0cce..0a52d5d 100644
+index 60a0cce..645dfe1 100644
 --- a/runner/main.c
 +++ b/runner/main.c
 @@ -1246,6 +1246,14 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
@@ -26,6 +26,15 @@ index 60a0cce..0a52d5d 100644
  #endif
  
                  /* Fullscreen toggle: F11, Alt+Enter, or Cmd/Ctrl+F.
+@@ -3684,7 +3692,7 @@ session_begin:;
+         /* Tab OR controller Back = hold for turbo */
+         { const Uint8 *ks = SDL_GetKeyboardState(NULL);
+           int held = !input_gameplay_blocked() &&
+-                     (ks[SDL_SCANCODE_TAB] || gamepad_turbo_held());
++                     (ks[SDL_SCANCODE_TAB] || (!game_video_menu_open && gamepad_turbo_held()));   /* not on Back when the game opens its menu with it */
+           turbo = held ? 1 : (start_turbo ? 1 : 0);
+           if (runtime_measure_frames) turbo = 0;
+ #if GENESIS_HAS_RECOMP_NET
 @@ -3692,6 +3700,33 @@ session_begin:;
  #endif
            audio_set_playback_enabled(!turbo); }

@@ -34,10 +34,11 @@ Each needs its own build, because its code is different. To add another, see bel
 | Skate | D-pad | Arrow keys |
 | A, B, C | B, A, X | Z, X, C |
 | Start | Start | Enter |
-| **Settings menu** (freezes the game) | hold Back, press Y | `` ` `` (above Tab) |
+| **Settings menu** (freezes the game) | Select (View, Share, -) | `` ` `` (above Tab) |
 | Save and go back | LB, RB | Shift+F1, F1 |
+| Rewind, save list | Select+R3, Select+RB | F8, F7 |
 
-F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
+In the settings menu, the D-pad or left stick moves, A changes and B goes back. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
 
 ## Settings
 
