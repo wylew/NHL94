@@ -33,7 +33,7 @@ static int s_state[GAMES_N];
 typedef SDL_Color C;
 static const C NIGHT = { 13, 18, 34, 255 }, PANEL = { 24, 33, 58, 255 }, LINE = { 52, 68, 108, 255 }, HOT = { 38, 56, 100, 255 },
     WHITE = { 240, 246, 255, 255 }, SOFT = { 160, 178, 210, 255 }, DIM = { 104, 120, 154, 255 }, ICE = { 168, 224, 246, 255 },
-    RED = { 226, 62, 66, 255 }, BLUE = { 66, 126, 232, 255 }, GREEN = { 86, 208, 124, 255 }, GOLD = { 248, 196, 72, 255 };
+    RED = { 226, 62, 66, 255 }, BLUE = { 66, 126, 232, 255 }, GREEN = { 86, 208, 124, 255 }, GOLD = { 248, 196, 72, 255 }, INK = { 30, 48, 84, 255 };
 
 static SDL_Window *s_window;
 static SDL_Renderer *s_draw;
@@ -104,6 +104,85 @@ static void button(int x, int y, int w, const char *label, C c, int id)
     int on = spot(x, y, w, 22, id);
     box(x, y, w, 22, on ? c : PANEL); frame(x, y, w, 22, c);
     centred(x, w, y + 7, label, on ? NIGHT : c, 1);
+}
+
+static void key_cap(int x, int y, const char *s) { int w = width(s, 1) + 9; box(x, y - 3, w, 14, LINE); box(x, y - 3, w, 12, HOT); frame(x, y - 3, w, 14, DIM); text(x + 5, y, s, WHITE, 1); }
+
+/* ---- button prompts: a controller's own symbols, or keys, for whichever was used last ---- */
+enum { XBOX, PLAYSTATION, NINTENDO };
+enum { B_A = SDL_CONTROLLER_BUTTON_A, B_B = SDL_CONTROLLER_BUTTON_B, B_X = SDL_CONTROLLER_BUTTON_X, B_Y = SDL_CONTROLLER_BUTTON_Y,
+    B_SELECT = SDL_CONTROLLER_BUTTON_BACK, B_START = SDL_CONTROLLER_BUTTON_START, B_LB = SDL_CONTROLLER_BUTTON_LEFTSHOULDER, B_RB = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, B_DPAD = 100 };
+static int s_pad_on, s_style; static SDL_GameControllerType s_pad_type;
+
+static void use_pad(SDL_GameController *c)
+{
+    const char *want = getenv("NHL94_BUTTONS");     /* for controllers that say they're another kind: xbox, playstation or nintendo */
+    s_pad_on = 1; s_pad_type = SDL_GameControllerGetType(c);
+    switch (s_pad_type) {
+    case SDL_CONTROLLER_TYPE_PS3: case SDL_CONTROLLER_TYPE_PS4: case SDL_CONTROLLER_TYPE_PS5: s_style = PLAYSTATION; break;
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO: case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: s_style = NINTENDO; break;
+    default: s_style = XBOX;
+    }
+    if (want) { s_style = *want == 'p' ? PLAYSTATION : *want == 'n' ? NINTENDO : XBOX; s_pad_type = SDL_CONTROLLER_TYPE_UNKNOWN; }
+    SDL_ShowCursor(SDL_DISABLE);
+}
+static void use_keys(void) { s_pad_on = 0; SDL_ShowCursor(SDL_ENABLE); }
+static void find_pads(void)
+{
+    int any = 0;
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (!SDL_IsGameController(i)) continue;
+        SDL_GameController *c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+        if (!c) c = SDL_GameControllerOpen(i);
+        if (c && !any++) use_pad(c);
+    }
+    if (!any && s_pad_on) use_keys();
+}
+/* What's printed on the button people call Select. */
+static const char *select_name(void)
+{
+    if (s_style == NINTENDO) return "the - button";
+    if (s_pad_type == SDL_CONTROLLER_TYPE_PS5) return "Create, on yours";
+    if (s_style == PLAYSTATION) return "Share, on yours";
+    return s_pad_type == SDL_CONTROLLER_TYPE_XBOX360 ? "Back, on yours" : "View, on newer Xbox pads";
+}
+static const char *shoulder(int b) { static const char *const N[3][2] = { { "LB", "RB" }, { "L1", "R1" }, { "L", "R" } }; return N[s_style][b == B_RB]; }
+static int symbol_width(int b) { return b == B_LB || b == B_RB ? width(shoulder(b), 1) + 9 : b == B_START ? width("Start", 1) + 9 : b == B_SELECT ? width("Select", 1) + 9 : 13; }
+static int symbol(int x, int y, int b)      /* y is the top of the text beside it */
+{
+    if (b == B_LB || b == B_RB) key_cap(x, y, shoulder(b));
+    else if (b == B_START) key_cap(x, y, "Start");
+    else if (b == B_SELECT) key_cap(x, y, "Select");
+    else if (b == B_DPAD) {
+        box(x + 4, y - 3, 5, 13, LINE); box(x, y + 1, 13, 5, LINE);
+        box(x + 6, y - 1, 1, 2, WHITE); box(x + 6, y + 6, 1, 2, WHITE); box(x + 2, y + 3, 2, 1, WHITE); box(x + 9, y + 3, 2, 1, WHITE);
+    } else {
+        static const uint8_t SHAPE[4][7] = { { 0x41, 0x22, 0x14, 0x08, 0x14, 0x22, 0x41 }, { 0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C },
+            { 0x7F, 0x41, 0x41, 0x41, 0x41, 0x41, 0x7F }, { 0x08, 0x14, 0x14, 0x22, 0x22, 0x41, 0x7F } };
+        const C xbox[] = { GREEN, { 255, 104, 104, 255 }, { 110, 168, 255, 255 }, GOLD };
+        const C shape[] = { { 140, 180, 255, 255 }, { 255, 116, 116, 255 }, { 246, 150, 214, 255 }, { 96, 220, 176, 255 } };
+        static const int HALF[] = { 2, 4, 5, 5, 6, 6, 6, 6, 6, 5, 5, 4, 2 };
+        for (int k = 0; k < 13; k++) { box(x + 6 - HALF[k], y - 3 + k, HALF[k] * 2 + 1, 1, DIM); if (k && k < 12) box(x + 7 - HALF[k], y - 3 + k, HALF[k] * 2 - 1, 1, NIGHT); }
+        if (s_style == PLAYSTATION) { for (int v = 0; v < 7; v++) for (int u = 0; u < 7; u++) if (SHAPE[b][v] >> (6 - u) & 1) box(x + 3 + u, y + v, 1, 1, shape[b]); }
+        else text(x + 4, y, (const char *[]){ "A", "B", "X", "Y" }[b], s_style == XBOX ? xbox[b] : WHITE, 1);
+    }
+    return symbol_width(b);
+}
+typedef struct { int button; const char *key, *what; } Prompt;      /* key is NULL when only a controller has a shortcut */
+static void prompts(int y, const Prompt *p, int n, C c)
+{
+    int total = 0, x;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) x = (W - total + 18) / 2; else x = 0;
+        for (int i = 0; i < n; i++) {
+            if (!p[i].what || (!s_pad_on && !p[i].key)) continue;
+            int w = s_pad_on ? symbol_width(p[i].button) : width(p[i].key, 1) + 9;
+            if (pass) { if (s_pad_on) symbol(x, y, p[i].button); else key_cap(x, y, p[i].key); text(x + w + 5, y, p[i].what, c, 1); }
+            x += w + 5 + width(p[i].what, 1) + 18;
+        }
+        total = x;
+    }
 }
 
 /* ---- files ---- */
@@ -349,6 +428,7 @@ static void tend_build(void)
 }
 static void stop_build(void) { if (s_job) { kill(-s_job, SIGTERM); waitpid(s_job, NULL, 0); s_job = 0; close(s_job_out); if (s_job_log) fclose(s_job_log); s_job_log = NULL; note("Stopped. It picks up where it left off next time.", GOLD); check_games(); } }
 
+static int s_dir_x, s_dir_y;
 static void play(int g)
 {
     if (s_state[g] != READY) { start_build(g, NULL, 1); return; }
@@ -364,6 +444,7 @@ static void play(int g)
     SDL_HideWindow(s_window);
     while (waitpid(p, &status, WNOHANG) != p) { SDL_PumpEvents(); SDL_Delay(50); }
     SDL_ShowWindow(s_window); SDL_RaiseWindow(s_window); SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    s_dir_x = s_dir_y = 0; find_pads();      /* controllers may have come or gone meanwhile */
     load_settings();        /* they may have been changed in the game's own menu */
     if (!WIFEXITED(status) || WEXITSTATUS(status) || SDL_GetTicks() - began < 1500) {
         char t[200]; snprintf(t, sizeof t, "The game closed unexpectedly. Details are in data/%s/game.log", GAMES[g].id); note(t, RED);
@@ -379,14 +460,13 @@ static int s_page;
 
 static void go(int page) { s_page = page; s_focus = page == PLAY ? ID_PLAY : page == ROMS ? (s_files_n ? ID_FILE : ID_BROWSE) : page == SETTINGS ? ID_SET : ID_MENU_ADD; s_scroll = 0; }
 
-static void key_cap(int x, int y, const char *s) { int w = width(s, 1) + 9; box(x, y - 3, w, 14, LINE); box(x, y - 3, w, 12, HOT); frame(x, y - 3, w, 14, DIM); text(x + 5, y, s, WHITE, 1); }
+static const char *const DO[] = { "Choose the ROM file", "Build and play (about 2 min)", "Update and play", "PLAY" };
 
 static void draw_play(void)
 {
     for (int g = 0; g < GAMES_N; g++) {
         int x = 16 + g * 308, y = 56, w = 300, h = 158, on = s_focus == ID_PLAY + g;
         static const char *const STATE[] = { "No ROM yet", "ROM found, not built yet", "An update needs building", "Ready to play" };
-        static const char *const DO[] = { "Choose the ROM file", "Build and play (about 2 min)", "Update and play", "PLAY" };
         const C light[] = { DIM, GOLD, GOLD, GREEN }; C c = light[s_state[g]];
         box(x, y, w, h, PANEL); frame(x, y, w, h, on ? WHITE : LINE); box(x, y, w, 4, g ? RED : BLUE);
         text(x + 12, y + 18, GAMES[g].name, WHITE, 2);
@@ -401,7 +481,7 @@ static void draw_play(void)
     text(30, y + 12, "While you play, open the settings menu:", GOLD, 1);
     key_cap(30, y + 32, "`"); text(56, y + 32, "the key above Tab", WHITE, 1);
     text(176, y + 32, "or", DIM, 1);
-    key_cap(200, y + 32, "Select"); text(254, y + 32, "on a controller (View on newer Xbox pads)", WHITE, 1);
+    key_cap(200, y + 32, "Select"); { char t[80]; snprintf(t, sizeof t, "on a controller (%s)", select_name()); text(254, y + 32, t, WHITE, 1); }
     text(30, y + 52, "The game freezes while it's open, and changes show right away: widescreen, smoother", SOFT, 1);
     text(30, y + 65, "animation, high refresh rates, HD rink and more. They're also on the Settings page here.", SOFT, 1);
 }
@@ -409,7 +489,7 @@ static void draw_play(void)
 static void draw_roms(void)
 {
     text(16, 52, "Pick your ROM file. Green ones will work.", WHITE, 1);
-    text(16, 65, "You can also drop a file onto this window.", DIM, 1);
+    text(16, 65, s_pad_on ? "Hold a direction to move through the list quickly." : "You can also drop a file onto this window.", DIM, 1);
     int x = 16, y = 84;
     box(x, y, 196, 160, PANEL); frame(x, y, 196, 160, LINE); text(x + 10, y + 10, "Supported ROMs", ICE, 1);
     for (int g = 0; g < GAMES_N; g++) {
@@ -419,8 +499,9 @@ static void draw_roms(void)
         text(x + 24, yy + 26, g ? "3 MB .bin file" : "1 MB .bin or .md file", DIM, 1);
         text(x + 24, yy + 39, s_state[g] ? "You've added this one" : "Not added yet", c, 1);
     }
-    button(x, 254, 196, "Look in the usual places", ICE, ID_FOUND);
+    button(x, 254, 196, s_pad_on ? "  Look in the usual places" : "Look in the usual places", ICE, ID_FOUND);
     button(x, 282, 196, "Browse folders", ICE, ID_BROWSE);
+    if (s_pad_on) { symbol(x + 6, 261, B_X); symbol(x + 6, 289, B_Y); }
 
     x = 224; box(x, 84, 400, 220, PANEL); frame(x, 84, 400, 220, LINE);
     if (s_browsing) fitted(x + 10, 92, s_folder, ICE, 380); else text(x + 10, 92, "Found on this computer", ICE, 1);
@@ -440,7 +521,7 @@ static void draw_roms(void)
 
 static void draw_settings(void)
 {
-    text(16, 52, "These apply to both games. Left and right change them, or click.", WHITE, 1);
+    text(16, 52, s_pad_on ? "These apply to both games. Left and right change them." : "These apply to both games. Left and right change them, or click.", WHITE, 1);
     for (int i = 0; i < SETTINGS_N; i++) {
         int y = 70 + i * 18, on = spot(16, y, 608, 17, ID_SET + i); const Setting *s = &s_set[i];
         box(16, y, 608, 17, on ? HOT : PANEL); text(28, y + 5, s->label, on ? WHITE : SOFT, 1);
@@ -453,18 +534,18 @@ static void draw_settings(void)
 
 static void draw_help(void)
 {
-    static const char *const PAD[][3] = {
-        { "Skate", "D-pad", "Arrow keys" }, { "A", "B", "Z" }, { "B: pass, change player", "A", "X" }, { "C: shoot, burst, check", "X", "C" }, { "Pause, choose", "Start", "Enter" } };
+    static const struct { const char *what; int button; const char *key; } PAD[] = {
+        { "Skate", B_DPAD, "Arrow keys" }, { "A", B_B, "Z" }, { "B: pass, change player", B_A, "X" }, { "C: shoot, burst, check", B_X, "C" }, { "Pause, choose", B_START, "Enter" } };
     static const char *const KEYS[][2] = {
         { "`", "Settings menu, freezes the game" }, { "F11", "Fullscreen on or off" }, { "Tab", "Hold to speed the game up" },
         { "F8", "Rewind" }, { "F7", "Save states" }, { "Esc", "Quit the game, back to this window" } };
     box(16, 52, 330, 126, PANEL); frame(16, 52, 330, 126, LINE);
     text(28, 62, "Playing", ICE, 1); text(196, 62, "Controller", DIM, 1); text(270, 62, "Keyboard", DIM, 1);
-    for (int i = 0; i < LEN(PAD); i++) { int y = 82 + i * 18; text(28, y, PAD[i][0], WHITE, 1); text(196, y, PAD[i][1], SOFT, 1); text(270, y, PAD[i][2], SOFT, 1); }
+    for (int i = 0; i < LEN(PAD); i++) { int y = 82 + i * 18; text(28, y, PAD[i].what, WHITE, 1); symbol(196, y, PAD[i].button); text(270, y, PAD[i].key, SOFT, 1); }
     box(354, 52, 270, 126, PANEL); frame(354, 52, 270, 126, LINE); text(366, 62, "While you play", ICE, 1);
     for (int i = 0; i < LEN(KEYS); i++) { int y = 80 + i * 16; key_cap(366, y, KEYS[i][0]); text(404, y, KEYS[i][1], i ? SOFT : GOLD, 1); }
     box(16, 186, 608, 90, PANEL); frame(16, 186, 608, 90, LINE); text(28, 196, "Good to know", ICE, 1);
-    text(28, 213, "On a controller, Select opens the settings menu. LB saves your place, RB goes back to it.", SOFT, 1);
+    { char t[128]; snprintf(t, sizeof t, "On a controller, Select opens the settings menu. %s saves your place, %s goes back to it.", shoulder(B_LB), shoulder(B_RB)); text(28, 213, t, SOFT, 1); }
     text(28, 227, "Changing settings never changes how the game plays. Rules, physics and AI are the original code.", SOFT, 1);
     text(28, 241, "ROMs, saves and settings stay in this folder, under data. Copy that folder to back them up.", SOFT, 1);
     text(28, 255, "The finished games are made from your ROMs, so keep them to yourself.", SOFT, 1);
@@ -474,13 +555,13 @@ static void draw_help(void)
 static void draw_build(void)
 {
     char t[160]; int secs = (int)(SDL_GetTicks() - s_job_start) / 1000;
-    box(0, 0, W, H, (C){ 8, 11, 22, 255 });
+    box(0, 0, W, H, (C){ 34, 46, 78, 255 });
     box(70, 70, 500, 220, PANEL); frame(70, 70, 500, 220, s_failed ? RED : LINE);
     if (s_failed) {
         text(90, 88, "That didn't work", RED, 2);
         text(90, 116, "The end of the log, which is saved in data/build.log:", SOFT, 1);
         for (int i = 0; i < 6; i++) fitted(90, 136 + i * 13, s_tail[i], DIM, 460);
-        button(90, 254, 120, "OK", ICE, ID_OK); return;
+        button(90, 254, 120, "OK", ICE, ID_OK); prompts(334, &(Prompt){ B_A, "Enter", "OK" }, 1, SOFT); return;
     }
     snprintf(t, sizeof t, "Building %s", GAMES[s_job_game].name); text(90, 88, t, WHITE, 2);
     text(90, 118, s_step, ICE, 1);
@@ -489,6 +570,23 @@ static void draw_build(void)
     wrapped(90, 182, 460, "This turns your ROM into a program made for this computer. It takes a couple of minutes the first time, and only a few seconds after small updates.", SOFT);
     text(90, 230, s_then_play ? "The game starts as soon as it's done." : "You can play as soon as it's done.", GOLD, 1);
     button(90, 254, 120, "Stop", RED, ID_STOP);
+    prompts(334, &(Prompt){ B_B, "Esc", "Stop" }, 1, SOFT);
+}
+
+/* What the buttons do right now. */
+static void draw_prompts(int y)
+{
+    const char *a = NULL, *b = s_page == PLAY ? "Quit" : "Back"; int f = s_focus;
+    if (f >= ID_TAB && f < ID_TAB + PAGES) a = "Open";
+    else if (f >= ID_PLAY && f < ID_PLAY + GAMES_N) a = ((const char *[]){ "Choose ROM", "Build and play", "Update and play", "Play" })[s_state[f - ID_PLAY]];
+    else if (f >= ID_FILE && f < ID_FILE + FILES && f - ID_FILE < s_files_n) a = s_files[f - ID_FILE].kind <= DIR_IN ? "Open folder" : "Use this ROM";
+    else if (f >= ID_SET && f < ID_SET + SETTINGS_N) a = "Next option";
+    else if (f == ID_FOUND || f == ID_BROWSE) a = "Open";
+    else if (f == ID_MENU_ADD) a = "Add";
+    if (s_page == ROMS && s_browsing) b = "Up a folder";
+    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move and change" : "Move" }, { B_A, "Enter", a },
+        { B_X, NULL, s_page == ROMS ? "Usual places" : NULL }, { B_Y, NULL, s_page == ROMS ? "Browse" : NULL }, { B_B, "Esc", b } };
+    prompts(y, p, LEN(p), INK);
 }
 
 static void draw(void)
@@ -507,10 +605,12 @@ static void draw(void)
         if (on) frame(x, 8, w, 24, WHITE);
         if (i == s_page) box(x, 30, w, 2, GOLD);
         centred(x, w, 16, PAGE_NAMES[i], i == s_page ? WHITE : SOFT, 1); x += w + 6;
+        if (i == PAGES - 1) { if (s_pad_on) symbol(x + 2, 17, B_RB); else key_cap(x + 2, 17, "E"); }
     }
+    if (s_pad_on) symbol(222 - symbol_width(B_LB), 17, B_LB); else key_cap(207, 17, "Q");
     if (s_page == PLAY) draw_play(); else if (s_page == ROMS) draw_roms(); else if (s_page == SETTINGS) draw_settings(); else draw_help();
-    if (s_note[0]) { int w = width(s_note, 1) + 20; box((W - w) / 2, 326, w, 20, NIGHT); centred(0, W, 332, s_note, s_note_colour, 1); }
-    else centred(0, W, 334, "Arrows and Enter, a mouse, or a controller.  Q and E, or LB and RB, change pages.", (C){ 70, 96, 124, 255 }, 1);
+    if (s_note[0]) { int w = width(s_note, 1) + 20; box((W - w) / 2, 321, w, 17, NIGHT); centred(0, W, 326, s_note, s_note_colour, 1); }
+    draw_prompts(s_note[0] ? 345 : 336);
     SDL_RenderPresent(s_draw);
 }
 
@@ -577,7 +677,41 @@ static void step(int dx, int dy)
     if (best) s_focus = best->id;
 }
 static void turn_page(int by) { if (!s_job && !s_failed) { s_note[0] = 0; go((s_page + by + PAGES) % PAGES); } }
-static void back(void) { if (s_job || s_failed) return; if (s_page != PLAY) go(PLAY); else s_quit = 1; }
+static Uint32 s_quit_asked;
+static void back(void)
+{
+    if (s_job) { stop_build(); return; }
+    if (s_failed) { s_failed = 0; return; }
+    if (s_page == ROMS && s_browsing) {         /* up a folder, landing on the one we came out of */
+        char from[PATH], up[PATH + 4];
+        if (!strcmp(s_folder, "/")) { find_roms(); s_focus = s_files_n ? ID_FILE : ID_BROWSE; return; }
+        snprintf(from, sizeof from, "%s", s_folder); snprintf(up, sizeof up, "%s/..", s_folder);
+        open_folder(up); s_focus = ID_FILE;
+        for (int i = 0; i < s_files_n; i++) if (s_files[i].kind == DIR_IN && !strcmp(s_files[i].path[0] == '/' && s_files[i].path[1] == '/' ? s_files[i].path + 1 : s_files[i].path, from)) s_focus = ID_FILE + i;
+        return;
+    }
+    if (s_page != PLAY) { s_note[0] = 0; go(PLAY); return; }
+    if (s_quit_asked && SDL_GetTicks() - s_quit_asked < 3000) { s_quit = 1; return; }
+    s_quit_asked = SDL_GetTicks(); note("Press it again to close the launcher.", GOLD);
+}
+
+/* ---- directions on a controller: one step, then more while it's held ---- */
+static int s_dir_x, s_dir_y, s_stick; static Uint32 s_dir_next;
+static void lean(int dx, int dy, int stick) { s_dir_x = dx; s_dir_y = dy; s_stick = stick; s_dir_next = SDL_GetTicks() + 380; if (dx || dy) step(dx, dy); }
+static void tend_lean(void)
+{
+    if ((!s_dir_x && !s_dir_y) || (Sint32)(SDL_GetTicks() - s_dir_next) < 0) return;
+    s_dir_next = SDL_GetTicks() + (s_dir_x && s_page == SETTINGS ? 200 : 70); step(s_dir_x, s_dir_y);
+}
+static void on_stick(SDL_GameController *c)
+{
+    if (!c) return;
+    int x = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), y = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY), big = abs(x) > abs(y) ? abs(x) : abs(y);
+    if (s_stick ? big < 12000 : big < 20000) { if (s_stick) lean(0, 0, 0); return; }
+    int dx = abs(x) > abs(y) ? (x > 0) - (x < 0) : 0, dy = dx ? 0 : (y > 0) - (y < 0);
+    use_pad(c);
+    if (!s_stick || dx != s_dir_x || dy != s_dir_y) lean(dx, dy, 1);
+}
 
 static int under_mouse(void) { for (int i = s_spots_n - 1; i >= 0; i--) { const Spot *t = &s_spots[i]; if (s_mouse_x >= t->x && s_mouse_x < t->x + t->w && s_mouse_y >= t->y && s_mouse_y < t->y + t->h) return t->id; } return 0; }
 
@@ -585,8 +719,9 @@ static void on_event(const SDL_Event *e)
 {
     switch (e->type) {
     case SDL_QUIT: s_quit = 1; break;
-    case SDL_MOUSEMOTION: { s_mouse_x = e->motion.x; s_mouse_y = e->motion.y; int id = under_mouse(); if (id) s_focus = id; break; }
+    case SDL_MOUSEMOTION: { if (s_pad_on && abs(e->motion.xrel) + abs(e->motion.yrel) < 3) break; use_keys(); s_mouse_x = e->motion.x; s_mouse_y = e->motion.y; int id = under_mouse(); if (id) s_focus = id; break; }
     case SDL_MOUSEBUTTONDOWN:
+        use_keys();
         s_mouse_x = e->button.x; s_mouse_y = e->button.y;
         if (e->button.button == SDL_BUTTON_LEFT) { int id = under_mouse(); if (id) { s_focus = id; activate(id, s_mouse_x); } }
         break;
@@ -598,23 +733,33 @@ static void on_event(const SDL_Event *e)
         break;
     case SDL_DROPFILE: if (!s_job) use_rom(e->drop.file); SDL_free(e->drop.file); break;
     case SDL_KEYDOWN:
+        use_keys();
         switch (e->key.keysym.sym) {
         case SDLK_UP: step(0, -1); break; case SDLK_DOWN: step(0, 1); break;
         case SDLK_LEFT: step(-1, 0); break; case SDLK_RIGHT: step(1, 0); break;
         case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!e->key.repeat) activate(s_focus, -1); break;
         case SDLK_q: case SDLK_PAGEUP: turn_page(-1); break; case SDLK_e: case SDLK_TAB: case SDLK_PAGEDOWN: turn_page(1); break;
-        case SDLK_ESCAPE: back(); break;
+        case SDLK_ESCAPE: if (!e->key.repeat) back(); break;
         case SDLK_F11: SDL_SetWindowFullscreen(s_window, SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP); break;
         default: break;
         }
         break;
-    case SDL_CONTROLLERDEVICEADDED: SDL_GameControllerOpen(e->cdevice.which); break;
+    case SDL_CONTROLLERDEVICEADDED: find_pads(); break;
+    case SDL_CONTROLLERDEVICEREMOVED: SDL_GameControllerClose(SDL_GameControllerFromInstanceID(e->cdevice.which)); lean(0, 0, 0); find_pads(); break;
+    case SDL_CONTROLLERAXISMOTION: if (e->caxis.axis <= SDL_CONTROLLER_AXIS_LEFTY) on_stick(SDL_GameControllerFromInstanceID(e->caxis.which)); break;
+    case SDL_CONTROLLERBUTTONUP:
+        if (e->cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP && e->cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT) lean(0, 0, 0);
+        break;
     case SDL_CONTROLLERBUTTONDOWN:
+        use_pad(SDL_GameControllerFromInstanceID(e->cbutton.which));
         switch (e->cbutton.button) {
-        case SDL_CONTROLLER_BUTTON_DPAD_UP: step(0, -1); break; case SDL_CONTROLLER_BUTTON_DPAD_DOWN: step(0, 1); break;
-        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: step(-1, 0); break; case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: step(1, 0); break;
-        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_START: activate(s_focus, -1); break;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: lean(0, -1, 0); break; case SDL_CONTROLLER_BUTTON_DPAD_DOWN: lean(0, 1, 0); break;
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: lean(-1, 0, 0); break; case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: lean(1, 0, 0); break;
+        /* A starts a build, so a second press of it mustn't stop one. B does that. */
+        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_START: if (!s_job) activate(s_focus, -1); break;
         case SDL_CONTROLLER_BUTTON_B: back(); break;
+        case SDL_CONTROLLER_BUTTON_X: if (s_page == ROMS && !s_job && !s_failed) activate(ID_FOUND, -1); break;
+        case SDL_CONTROLLER_BUTTON_Y: if (s_page == ROMS && !s_job && !s_failed) activate(ID_BROWSE, -1); break;
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: turn_page(-1); break; case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: turn_page(1); break;
         default: break;
         }
@@ -637,8 +782,9 @@ int main(int argc, char **argv)
     if (!any) { go(ROMS); note("Welcome. Start by picking your ROM file.", WHITE); }
     while (!s_quit) {
         SDL_Event e;
-        if (SDL_WaitEventTimeout(&e, s_job ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
-        tend_build();
+        if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
+        tend_lean(); tend_build();
+        if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "close the launcher")) s_note[0] = 0; }
         if ((s_job || s_failed) && s_focus != ID_STOP && s_focus != ID_OK) s_focus = s_failed ? ID_OK : ID_STOP;
         if (!s_job && !s_failed && (s_focus == ID_STOP || s_focus == ID_OK)) { go(PLAY); s_focus = ID_PLAY + s_job_game; }
         SDL_SetRenderDrawColor(s_draw, 0, 0, 0, 255); SDL_RenderClear(s_draw);

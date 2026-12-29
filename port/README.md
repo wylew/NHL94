@@ -38,6 +38,8 @@ Each needs its own build, because its code is different. To add another, see bel
 | Save and go back | LB, RB | Shift+F1, F1 |
 | Rewind, save list | Select+R3, Select+RB | F8, F7 |
 
+The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
+
 In the settings menu, the D-pad or left stick moves, A changes and B goes back. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
 
 ## Settings
