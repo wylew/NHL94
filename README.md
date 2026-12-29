@@ -6,9 +6,11 @@ The original game runs untouched in an emulator. Each frame, this code reads the
 
 **You need your own ROM.** None is included, and neither is anything made from it. It must have SHA-1 `7b1489ab501258133bf03e5f0892b77d04312580`.
 
+**To play it, see [`port/`](port/README.md)**: a native Linux build with the widescreen and smoother animation built in. The Python code below is the workshop where the drawing was worked out, and it records videos.
+
 ## Status
 
-Proof of concept. It records scripted matches to video; it isn't playable yet. The crowd animation, faceoff window, goal and penalty graphics and menus aren't drawn.
+The Python tools are a proof of concept. They record scripted matches to video. The crowd animation, faceoff window, goal and penalty graphics and menus aren't drawn.
 
 ## Try it
 

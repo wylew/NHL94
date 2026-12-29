@@ -1,0 +1,95 @@
+diff --git a/runner/main.c b/runner/main.c
+index 60a0cce..3df1a63 100644
+--- a/runner/main.c
++++ b/runner/main.c
+@@ -1246,6 +1246,10 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
+  * and GROWNS2 saves are rejected with a clear message rather than misloaded. */
+ static const char OWN_SAVE_MAGIC[8] = "GROWNS3\0";
+ #include "host_state.h"
++/* Optional game hook: return 1 and a w x h ARGB frame to present instead of
++ * the native image this frame (weak: games without it link unchanged). */
++extern int game_video_hires_frame(const uint32_t *native,int w,int h,int stride,
++                                  const uint32_t **out,int *out_w,int *out_h) __attribute__((weak));
+ 
+ int runner_save_state_file(const char *path)
+ {
+@@ -4144,6 +4148,23 @@ session_begin:;
+                     frame_texture=enhanced;SDL_QueryTexture(enhanced,NULL,NULL,&src.w,&src.h);src.x=src.y=0;}
+             }gvdp_hd_release(job);}
+         }
++        /* Optional game-owned hi-res frame (e.g. 3x art for selected scenes).
++         * Host presentation only: the native frame is still produced and used
++         * for everything else (screenshots, netplay, rewind). */
++        if(frame_texture==texture && game_video_hires_frame && !netplay_peer_view_active()) {
++            const uint32_t *hp=NULL;int hw=0,hh=0;
++            if(game_video_hires_frame(present_src,s_screen_width,s_screen_height,MAX_SCREEN_WIDTH,&hp,&hw,&hh)&&hp&&hw>0&&hh>0) {
++                static SDL_Texture *hires_tex;static int hires_w,hires_h;
++                if(!hires_tex||hires_w!=hw||hires_h!=hh){
++                    if(hires_tex)SDL_DestroyTexture(hires_tex);
++                    hires_tex=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,hw,hh);
++                    hires_w=hw;hires_h=hh;
++                    if(hires_tex)SDL_SetTextureScaleMode(hires_tex,s_frame_texture_filtered?SDL_ScaleModeLinear:SDL_ScaleModeNearest);
++                }
++                if(hires_tex){SDL_UpdateTexture(hires_tex,NULL,hp,hw*(int)sizeof(uint32_t));
++                    frame_texture=hires_tex;src.x=src.y=0;src.w=hw;src.h=hh;}
++            }
++        }
+         if(frame_texture==texture) {
+             static int peer_view_was_active = 0;
+             int peer_view_is_active = netplay_peer_view_active();
+diff --git a/runner/video/genesis_bus.c b/runner/video/genesis_bus.c
+index 6daf1c0..3aa6109 100644
+--- a/runner/video/genesis_bus.c
++++ b/runner/video/genesis_bus.c
+@@ -11,6 +11,11 @@
+ #include "../audio/event_queue.h"
+ #include <string.h>
+ 
++/* Z80 catch-up on bus re-request (see the $A11100 write handler). */
++extern uint32_t g_cycle_accumulator;
++void genesis_machine_z80_catch_up(uint32_t z80_cycles);
++static uint32_t s_busrel_cycle;
++
+ /* Recompiled 68K memory. */
+ extern uint8_t g_rom[0x400000];
+ extern uint8_t *g_rom_ext;        /* opt-in expansion ROM at $400000 */
+@@ -428,7 +433,19 @@ void gbus_write16(GenesisBus *b, uint32_t a, uint16_t v)
+         return;
+     }
+     if (a >= 0xA10000u && a < 0xA10020u) { io_write(b, a, (uint8_t)v); return; }
+-    if (a == 0xA11100u) { b->z80_busreq = (v & 0x0100) ? 1 : 0;
++    if (a == 0xA11100u) {
++        int req = (v & 0x0100) ? 1 : 0;
++        if (!req && b->z80_busreq) {
++            s_busrel_cycle = g_cycle_accumulator;          /* 68K releases the bus */
++        } else if (req && !b->z80_busreq) {
++            /* Re-request: give the Z80 the time the 68K spent with the bus
++             * released (68K:Z80 clock ratio 15:7), capped at two lines. */
++            uint32_t d68 = g_cycle_accumulator - s_busrel_cycle;
++            uint32_t dz = d68 * 7u / 15u;
++            if (dz > 456u) dz = 456u;
++            genesis_machine_z80_catch_up(dz);
++        }
++        b->z80_busreq = req;
+         snd_trace_busreq("REQ", b->z80_busreq); return; }                /* [SND-TRACE] */
+     if (a == 0xA11200u) { int o = b->z80_reset_off; b->z80_reset_off = (v & 0x0100) ? 1 : 0;
+         /* Asserting the reset line (1->0) resets the Z80 core: it must restart
+diff --git a/runner/video/genesis_machine.c b/runner/video/genesis_machine.c
+index bfbe22d..a4ad6d0 100644
+--- a/runner/video/genesis_machine.c
++++ b/runner/video/genesis_machine.c
+@@ -485,6 +485,14 @@ static void step_z80(GenesisMachine *m, uint32_t target)
+ #endif
+ }
+ 
++/* Run the Z80 forward immediately (used when the 68K re-requests the bus after
++ * releasing it mid-slice, so mailbox handshakes polled from inside a V-int or
++ * any non-yielding loop see the Z80's reply). */
++void genesis_machine_z80_catch_up(uint32_t z80_cycles)
++{
++    if (z80_cycles) step_z80(&g_machine, z80_cycles);
++}
++
+ typedef struct NativeRowContext {
+     GVDP *vdp;
+     int line, width, ready, indices_ready;

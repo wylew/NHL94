@@ -1,0 +1,108 @@
+diff --git a/profiles/genesis/code_generator.c b/profiles/genesis/code_generator.c
+index 77faaa8..428c626 100644
+--- a/profiles/genesis/code_generator.c
++++ b/profiles/genesis/code_generator.c
+@@ -32,6 +32,11 @@
+ static const char      *s_diag_func_name = NULL;
+ static uint32_t         s_diag_func_addr = 0;
+ static const M68KInstr *s_diag_instr     = NULL;
++/* `pea #ret.l` followed shortly by a branch into another function is a manual
++ * call (EA idiom); remember the pushed return so the tail-call site can resume
++ * at it when the callee's RTS comes back to this frame. */
++static uint32_t s_pea_addr = 0xFFFFFFFFu;
++static uint32_t s_pea_ret  = 0;
+ /* Active only while emitting a proven unobservable register span. Ordinary
+  * instruction emission retains every architectural flag write. */
+ static bool s_span_flags = false;
+@@ -1097,6 +1102,23 @@ static void emit_split_tail_call(FILE *f, const GenesisRom *rom,const char *inde
+                                  uint32_t target_addr, bool carry_sp_adjust,
+                                  int cycles_before) {
+     emit_cycle_accounting(f, indent, cycles_before);
++    if (s_diag_instr && s_pea_addr != 0xFFFFFFFFu &&
++        s_diag_instr->addr > s_pea_addr && s_diag_instr->addr - s_pea_addr <= 24) {
++        /* Every branch in this window is an alternative exit after the same
++         * pushed return (e.g. `pea ret; tst; beq A; ...; bra B`), so keep the
++         * record for later branches instead of consuming it. */
++        uint32_t ret = s_pea_ret;
++        fprintf(f, "%s{ uint32_t _pea_slot = g_cpu.A[7]; /* pea+branch manual call, ret $%06X */\n", indent, ret);
++        if (carry_sp_adjust)
++            fprintf(f, "%s  g_split_sp_popped += _sp_popped; _sp_popped = 0;\n", indent);
++        fprintf(f, "%s  recomp_call_addr(0x%06Xu);\n", indent, target_addr);
++        fprintf(f, "%s  if (g_rte_pending && g_cpu.A[7] == _pea_slot) g_rte_pending = 0;\n", indent);
++        fprintf(f, "%s  if (!g_rte_pending && g_cpu.A[7] == _pea_slot &&\n"
++                   "%s      (m68k_read32(_pea_slot) & 0x00FFFFFFu) == 0x%06Xu) {\n", indent, indent, ret);
++        fprintf(f, "%s    g_cpu.A[7] += 4; recomp_call_addr(0x%06Xu);\n", indent, ret);
++        fprintf(f, "%s  }\n%s  return;\n%s}\n", indent, indent, indent);
++        return;
++    }
+     if (carry_sp_adjust) {
+         fprintf(f, "%s{ g_split_sp_popped += _sp_popped; _sp_popped = 0;\n", indent);
+         emit_static_tail_target(f,rom,indent,target_addr);
+@@ -2284,15 +2306,47 @@ static void emit_instr(FILE *f, const GenesisRom *rom,
+          * Doing our pop here would double-adjust A7 by +4. Skipping the
+          * pop keeps A7 in sync with hardware. Consume one skipped return
+          * slot; additional skipped slots continue through outer callers. */
++        /* Landing frame: if a skip-return has left A7 exactly on the slot this
++         * wrapper pushed, the guest's RTS resumed here. Stop unwinding even if
++         * the callee's pop count over-estimated (e.g. it also MOVEM-restored a
++         * parent's saved registers after `addq #4,sp`). An RTE pops its own
++         * 6-byte frame and can never land exactly on a JSR slot. */
++        fprintf(f, "  if (g_rte_pending && g_cpu.A[7] == _jsr_slot_sp_%06X) g_rte_pending = 0; /* landing frame */\n", addr);
++        /* Callee-cleans arguments (`move.l (sp)+,(sp); rts`, `move.l (sp),2(sp);
++         * addq #2,sp; rts`): the callee moved our return address up over its
++         * stack arguments, so the guest RTS still resumes HERE with A7 past the
++         * arguments. Detect it by the return address sitting at A7, finish that
++         * RTS pop ourselves and continue, rather than treating the pop as a
++         * skip-return that unwinds this function. */
++        fprintf(f,
++                "  if (g_cpu.A[7] > _jsr_slot_sp_%06X && g_cpu.A[7] - _jsr_slot_sp_%06X <= 64u &&\n"
++                "      (m68k_read32(g_cpu.A[7]) & 0x00FFFFFFu) == 0x%06Xu) {\n"
++                "    g_rte_pending = 0; g_cpu.A[7] += 4; /* callee cleaned its args */\n"
++                "  } else {\n", addr, addr, ret_addr);
+         fprintf(f, "  if (g_rte_pending) { --g_rte_pending;\n");
+         emit_cycle_accounting(f, "    ", estimate_cycles(instr));
+         fprintf(f, "    return; } /* RTE/skip propagation (pre-pop) */\n");
++        /* Inline-argument calls: the callee read data placed after the call
++         * and rewrote its return slot to resume past that data (EA's
++         * `movea.l 4(sp),a1 ... move.l a1,4(sp)` idiom). Honour the rewritten
++         * address as a jump instead of falling through into the data. */
++        fprintf(f,
++                "  if (g_cpu.A[7] == _jsr_slot_sp_%06X) {\n"
++                "    uint32_t _ret_%06X = m68k_read32(_jsr_slot_sp_%06X) & 0x00FFFFFFu;\n"
++                "    if (_ret_%06X != 0x%06Xu && _ret_%06X < 0x400000u && !(_ret_%06X & 1u)) {\n"
++                "      g_cpu.A[7] += 4; /* pop rewritten slot */\n"
++                "      recomp_call_addr(_ret_%06X); /* resume after inline args */\n"
++                "      return;\n"
++                "    }\n"
++                "  }\n",
++                addr, addr, addr, addr, ret_addr, addr, addr, addr);
+         fprintf(f,
+                 "  if (g_cpu.A[7] != (uint32_t)(_jsr_slot_sp_%06X + 4u))\n"
+                 "    g_cpu.A[7] += 4; /* normal JSR pop */\n"
+                 "  else\n"
+                 "    ; /* nested skip-return already consumed this slot */\n",
+                 addr);
++        fprintf(f, "  } /* callee-cleans else */\n");
+         break;
+     }
+ 
+@@ -2673,6 +2727,10 @@ static void emit_instr(FILE *f, const GenesisRom *rom,
+ 
+     /* ------------------------------------------------------------------ */
+     case MN_PEA: {
++        if (instr->src_ea == 0x39) { /* abs.l */
++            s_pea_addr = instr->addr;
++            s_pea_ret  = (((uint32_t)instr->words[1] << 16) | instr->words[2]) & 0x00FFFFFFu;
++        }
+         emit_ea_addr(f, instr, instr->src_ea, &er, addr_expr);
+         fprintf(f, "  g_cpu.A[7] -= 4; m68k_write32(g_cpu.A[7], %s);\n", addr_expr);
+         if (*has_sp_adjust)
+@@ -5364,7 +5422,7 @@ bool codegen_emit(const GenesisRom *rom, const FunctionList *funcs,
+              *   Sonic 2 BuildSprites_P2 ($016A7A):
+              *       tst.w (Hint_flag).w
+              *       bne.s BuildSprites_P2 */
+-            if (j + 1 < instrs.count && instr.mnemonic == MN_TST) {
++            if (j + 1 < instrs.count && (instr.mnemonic == MN_TST || instr.mnemonic == MN_CMP || instr.mnemonic == MN_CMPI || instr.mnemonic == MN_BTST)) {
+                 M68KInstr next;
+                 if (m68k_decode(rom, instrs.addrs[j + 1], &next) &&
+                     next.mnemonic == MN_Bcc &&

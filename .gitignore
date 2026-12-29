@@ -11,3 +11,11 @@ out/
 __pycache__/
 *.pyc
 .venv/
+# The playable build: engine download, converted game code, settings, saves
+port/engine/
+port/build/
+port/**/generated/
+*.srm
+*.sav
+*.replay*
+nhl94_dev.ini
