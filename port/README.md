@@ -30,6 +30,7 @@ Press `` ` ``, or hold Back and press Y. The game freezes while the menu is open
 | Anim in-between | Drawn | Drawn: new drawings between the originals. Dither: dissolves between poses, needs Smooth motion |
 | Smooth motion | Off | In-between frames for 120 Hz and faster screens |
 | Extra stands | Game crowd | The game's own crowd art, or the earlier styles |
+| Box floors (Assets) | Gray | Benches and penalty boxes. Original shows the ice color there, as the cartridge does |
 | Rink style, player sprites, rink theme, center logo | Original | Optional art changes, under Assets |
 
 ## How the drawing works

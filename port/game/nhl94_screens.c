@@ -118,28 +118,38 @@ static uint32_t faded(const GVDP *v, int c)
     return genesis_dac_cram_to_argb((uint16_t)out, GENESIS_DAC_NORMAL);
 }
 
-/* The rink behind the setup menu. `d` is how far outside the picture, from 1. Both sides are the same. The
- * boards carry on along the line they leave the picture on, 5 across for every 12 down, with the crowd behind them. */
-static uint32_t setup(const GVDP *v, int d, int y)
+/* The rink behind the setup menu. `d` is how far outside the picture, from 1. Both sides are the same.
+ *
+ * Everything runs parallel to the foot of the boards, which goes 5 across for every 12 down. In the lower part the boards
+ * and glass carry on, with steps and crowd behind. Further up are the penalty boxes, which are deeper than the original
+ * picture shows: their rows carry on to a back wall, and the crowd starts behind that. */
+static uint32_t setup(const GVDP *v, int d, int y, int right)
 {
-    enum { ICE_SHADOW = 0xAAA, KICK_PLATE = 0x2AC, BLACK = 0, BOARDS = 0xCCC, EDGE = 0x444, GLASS = 0xC86, GLINT = 0xEA8, RAIL = 0xCCC };
+    enum { ICE_SHADOW = 0xAAA, KICK_PLATE = 0x2AC, BLACK = 0, BOARDS = 0xCCC, EDGE = 0x444, WALL = 0x888, GLASS = 0xC86, GLINT = 0xEA8, RAIL = 0xCCC };
+    enum { GLASS_END = 23, STEPS = 10, BOX_BACK = 56, BOX_END = 76 };
     int foot = (122 - y) * 5 / 12, in = foot + d;       /* how far behind the foot of the boards this is */
     if (in < -6) return colour(v, v->reg[7]);
     if (in < 0) return (d + y) & 1 ? faded(v, ICE_SHADOW) : colour(v, v->reg[7]);
-    if (y < 78) {                                       /* the outside wall of the original penalty boxes */
-        if (d == 1 || d == 5) return faded(v, EDGE);
-        if (d < 5) return faded(v, d == 2 ? RAIL : 0x888);
-    } else {
+    int steps = GLASS_END;
+    if (in < GLASS_END && y > 60) {
         int post = (y + in / 2) % 36 == 0;
         if (in < 2) return faded(v, KICK_PLATE);
         if (in < 3) return faded(v, BLACK);
-        if (in < 11) return faded(v, post ? 0x888 : BOARDS);
+        if (in < 11) return faded(v, post ? WALL : BOARDS);
         if (in < 12) return faded(v, EDGE);
         if (in < 21) return faded(v, post ? EDGE : (y + in * 2) % 36 < 7 ? GLINT : GLASS);
-        if (in < 22) return faded(v, RAIL);
-        if (in < 23) return faded(v, EDGE);
-        if (in < 33) return faded(v, nhl94_steps_colour(in - 23, y));
+        return faded(v, in == 21 ? RAIL : EDGE);
     }
+    if (y < BOX_END + 3) {
+        if (in < BOX_BACK) {
+            if (y >= BOX_END) return faded(v, y == BOX_END ? RAIL : EDGE);      /* the near side of the last box */
+            int x = (y < 24 ? 20 : 8) + mod(-d, 4);
+            return back(v, right ? 319 - x : x, y);
+        }
+        if (in < BOX_BACK + 6) return faded(v, in == BOX_BACK || in == BOX_BACK + 5 ? EDGE : in == BOX_BACK + 1 ? RAIL : WALL);
+        steps = BOX_BACK + 6;
+    }
+    if (in < steps + STEPS) return faded(v, nhl94_steps_colour(in - steps, y));
     return faded(v, nhl94_crowd_colour(d, y));
 }
 
@@ -206,7 +216,7 @@ void nhl94_screen_sides(const GVDP *v, int line, const uint32_t *native, int nat
         switch (s_kind) {
         case FLAT:    c = native[right ? native_w - 1 : 0]; break;
         case PATTERN: c = pattern(v, right ? native_w - 1 + d : -d, line); break;
-        case SETUP:   c = setup(v, d, line); break;
+        case SETUP:   c = setup(v, d, line, right); break;
         case BOARD:   c = board(v, d, line, right); break;
         case TITLE:   c = title(v, d, line, right); break;
         }

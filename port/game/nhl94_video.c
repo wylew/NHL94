@@ -51,14 +51,16 @@ enum { PS_ORIGINAL, PS_SMOOTH, PS_COUNT };
 static const char *const PS_NAMES[PS_COUNT] = { "Original", "Smooth 3x" };
 enum { RS_ORIGINAL, RS_HD, RS_COUNT };
 static const char *const RS_NAMES[RS_COUNT] = { "Original", "HD (3x)" };
+enum { FLOOR_ORIGINAL, FLOOR_GRAY, FLOOR_COUNT };
+static const char *const FLOOR_NAMES[FLOOR_COUNT] = { "Original", "Gray" };
 enum { LOGO_ORIGINAL, LOGO_BLANK, LOGO_COUNT };
 static const char *const LOGO_NAMES[LOGO_COUNT] = { "Original", "Blank ice" };
 enum { AB_OFF, AB_DITHER, AB_DRAWN, AB_COUNT };
 static const char *const ABLEND_NAMES[AB_COUNT] = { "Off", "Dither", "Drawn" };
 
 static struct {
-    int ws, stands, hud_edges, theme, unlimited_sprites, smooth, anim_blend, info, center_logo, rink_style, players;
-} S = { WS_16_9, STANDS_CROWD, 1, THEME_ARENA, 1, SM_OFF, AB_DRAWN, 0, LOGO_ORIGINAL, RS_ORIGINAL, PS_ORIGINAL };
+    int ws, stands, hud_edges, theme, unlimited_sprites, smooth, anim_blend, info, center_logo, rink_style, players, floor;
+} S = { WS_16_9, STANDS_CROWD, 1, THEME_ARENA, 1, SM_OFF, AB_DRAWN, 0, LOGO_ORIGINAL, RS_ORIGINAL, PS_ORIGINAL, FLOOR_GRAY };
 
 typedef struct { const char *label; int *value; int count; const char *const *names; } Item;
 /* value == NULL marks a navigation row ("Assets >" / "< Back"). */
@@ -78,6 +80,7 @@ static Item ASSET_ITEMS[] = {
     { "Player sprites",    &S.players,           PS_COUNT,     PS_NAMES },
     { "Rink theme",        &S.theme,             THEME_COUNT,  THEME_NAMES },
     { "Extra stands",      &S.stands,            STANDS_COUNT, STANDS_NAMES },
+    { "Box floors",        &S.floor,             FLOOR_COUNT,  FLOOR_NAMES },
     { "Center logo",       &S.center_logo,       LOGO_COUNT,   LOGO_NAMES },
 };
 #define NMAIN ((int)(sizeof MAIN_ITEMS / sizeof MAIN_ITEMS[0]))
@@ -124,6 +127,7 @@ static void settings_load(void)
 static void presentation_set(int on);
 static void apply_side_effects(void)
 {
+    if (getenv("NHL94_RENDER_TEST")) S.floor = FLOOR_ORIGINAL;     /* compares with the console's own picture */
     gvdp_set_unlimited_sprites(S.unlimited_sprites);
     /* High-refresh presentation: the runner presents between guest ticks and
      * asks interpolate() for in-between images; game/audio speed unchanged. */
@@ -444,6 +448,7 @@ static int seats_ci(int px, int wy)
 /* ------------------------------------------------------------------ */
 /* Rink compositor                                                     */
 /* ------------------------------------------------------------------ */
+enum { FLOOR_TOP = 240, FLOOR_END = 485, FLOOR_COLOUR = 6 };      /* rows with boxes; the gray of the timekeeper's box */
 #define STAND_STRIP 40        /* outermost crowd columns used to extend stands */
 
 static int extend_plane_x(int px)
@@ -554,6 +559,9 @@ static void compose_rink_line(const GVDP *v, int line, uint32_t *out, int width)
             bci = nhl94_crowd_pixel(v, rawpx < 0 ? -rawpx - 1 : rawpx - RINK_W, crowd_row);
         else
             bci = plane_px(v, pb, pw, ph, extend_plane_x(rawpx), line + vb, &bpri);
+        /* Benches and penalty boxes: the game leaves their floor see-through, so it shows the ice colour. */
+        if (!bci && S.floor == FLOOR_GRAY && crowd_row >= FLOOR_TOP && crowd_row < FLOOR_END &&
+            ((rawpx >= 0 && rawpx < 48) || (rawpx >= RINK_W - 48 && rawpx < RINK_W))) bci = FLOOR_COLOUR;
         /* Center logo: the only palette-line-2 tiles on the ice. */
         if (S.center_logo == LOGO_BLANK && (bci >> 4) == 2 && rawpx >= 64 && rawpx < 320) bci = 0;
         /* Plane A (HUD): native window only, optionally slid to the edges. */
@@ -920,7 +928,7 @@ static int v_renderer_enabled(void) { return 1; }
 static int anything_on(void)
 {
     return S.ws != WS_OFF || S.theme != THEME_ARENA || S.rink_style == RS_HD || S.players == PS_SMOOTH || S.anim_blend == AB_DRAWN ||
-           S.unlimited_sprites || getenv("NHL94_RENDER_TEST") != NULL;
+           S.unlimited_sprites || S.floor == FLOOR_GRAY || getenv("NHL94_RENDER_TEST") != NULL;
 }
 
 /* The last frame as the game left it, for redrawing while it is frozen. */
