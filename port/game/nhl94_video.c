@@ -140,12 +140,30 @@ static void apply_side_effects(void)
 /* ------------------------------------------------------------------ */
 static int s_open, s_sel;
 
+/* Shapes the window like the picture, at the chosen size. Leaves fullscreen and maximised windows alone. */
+static void fit_window(void)
+{
+    static int shaped; int w = WS_WIDTHS[S.ws] ? WS_WIDTHS[S.ws] : 320, scale = g_app_config.window_scale;
+    if (shaped == w || scale < 1) return;
+    for (Uint32 id = 1; id < 16; id++) {
+        SDL_Window *window = SDL_GetWindowFromID(id); SDL_Rect room;
+        if (!window) continue;
+        if (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MAXIMIZED)) return;
+        shaped = w;
+        if (!SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(window), &room)) while (scale > 1 && (w * scale > room.w || 224 * scale > room.h)) scale--;
+        SDL_SetWindowSize(window, w * scale, 224 * scale);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        return;
+    }
+}
+
 void nhl94_dev_frame(void)
 {
     static int inited;
     if (!inited) { inited = 1; settings_load(); apply_side_effects();
                    if (getenv("NHL94_DEV_OPEN")) s_open = 1;
                    if (getenv("NHL94_DEV_ASSETS")) s_menu = 1; }
+    fit_window();
     { static int frames, at = -1; if (at < 0) { const char *t = getenv("NHL94_FREEZE_TEST"); at = t ? atoi(t) : 0; }
       if (at && !s_open && ++frames == at) s_open = 1; }
     static uint8_t prev[SDL_NUM_SCANCODES];
@@ -263,18 +281,17 @@ static int s_nspr;
 static int rink_layout(const GVDP *v)
 {
     if (!(v->reg[1] & 0x40)) return 0;                    /* display off */
-    if (v->reg[12] & 0x81) return 0;                      /* H40 */
     if ((v->reg[4] & 7) << 13 != 0xC000) return 0;        /* plane B */
     if ((v->reg[16] & 0x33) != 0x01) return 0;            /* 64x32 planes */
     if (v->reg[11] & 4) return 0;                         /* column vscroll */
-    if (v->reg[17] || (v->reg[18] && v->reg[18] != 28)) return 0;   /* window layer: off, or the whole screen as in a replay */
+    if (v->reg[17] || v->reg[18] > 28) return 0;          /* window layer: off, or from the top down as in a replay */
     return 1;
 }
 
 static int is_rink_scene(const GVDP *v)
 {
     static int sticky;
-    if (!rink_layout(v) || (v->reg[18] && nhl94_screen_begin(v, 256))) { sticky = 0; return 0; }
+    if (!rink_layout(v) || (v->reg[18] && nhl94_screen_begin(v, v->reg[12] & 1 ? 320 : 256))) { sticky = 0; return 0; }
     /* Gameplay installs $015D9A. Whistles, fades and DMA waits swap in
      * $015E4C for a few dozen frames with the rink still on screen, so once
      * a rink scene is up it stays up while the layout above is unchanged. */
@@ -503,15 +520,16 @@ static void compose_rink_line(const GVDP *v, int line, uint32_t *out, int width)
     int hl = hm == 0 ? 0 : hm == 2 ? (line & ~7) : line;
     int ha = (int16_t)vr16(v, hs + hl * 4), hb = (int16_t)vr16(v, hs + hl * 4 + 2);
     int va = v->vsram[0] & 0x3FF, vb = v->vsram[1] & 0x3FF;
-    int pad = (width - 256) / 2;
+    int pad = (width - (v->reg[12] & 1 ? 320 : 256)) / 2;
     int lake = S.theme == THEME_LAKE, apw = pw;
-    if (v->reg[18] == 28) { pa = (v->reg[3] & 0x3Eu) << 10; apw = 32; ha = va = 0; }     /* a replay's controls */
+    if (line < v->reg[18] * 8) { pa = (v->reg[3] & 0x3Eu) << 10; apw = v->reg[12] & 1 ? 64 : 32; ha = va = 0; }     /* a replay's controls */
     if (line == 0) { s_cam_x = -hb; s_cam_y = vb; s_frame_hb = hb; s_frame_vb = vb; s_frame_pad = pad; s_frame_w = width; }
 
     /* Sprites on this line (list order = priority order), H32 limits. */
-    Spr spr[64 + NHL94_ACTORS]; int ns = 0, budget = S.unlimited_sprites ? 64 : 16, masked = 0, any = 0;
+    int own = v->reg[12] & 1 ? 320 : 256;                /* the console's own picture width */
+    Spr spr[80 + NHL94_ACTORS]; int ns = 0, budget = S.unlimited_sprites ? 80 : own / 16, masked = 0, any = 0;
     unsigned link = 0;
-    for (int guard = 0; guard < 64; guard++) {
+    for (int guard = 0; guard < 80; guard++) {
         unsigned e = st + link * 8;
         int sy = (vr16(v, e) & 0x3FF) - 128;
         uint8_t sz = v->vram[(e + 2) & 0xFFFF];
@@ -522,7 +540,7 @@ static void compose_rink_line(const GVDP *v, int line, uint32_t *out, int width)
             if (rawx == 0 && any) masked = 1;
             any = 1;
             if (link < 80 && s_actors->hide[link]) { if (!masked) budget--; }
-            else if (!masked && ns < budget && ns < 64)
+            else if (!masked && ns < budget && ns < 80)
                 spr[ns++] = (Spr){ (int16_t)(rawx - 128), (int16_t)sy, (uint8_t)w, (uint8_t)h, attr,
                                    (int16_t)(s_blend_A && link < 80 && s_alt_ok[link] ? (int)link : -1), NULL };
         }
@@ -567,8 +585,8 @@ static void compose_rink_line(const GVDP *v, int line, uint32_t *out, int width)
         /* Plane A (HUD): native window only, optionally slid to the edges. */
         int api = 0, aci = 0, ax = sx;
         int hud_row = S.hud_edges && pad > 0 && line >= 180;   /* clock/score boxes */
-        if (hud_row) ax = x < width / 2 ? x : x - (width - 256);
-        if (ax >= 0 && ax < 256 && (!hud_row || (x < width / 2) == (ax < 128)))
+        if (hud_row) ax = x < width / 2 ? x : x - (width - own);
+        if (ax >= 0 && ax < own && (!hud_row || (x < width / 2) == (ax < own / 2)))
             aci = plane_px(v, pa, apw, ph, ax - ha, line + va, &api);
         /* Sprites: first opaque pixel in list order. */
         int sci = 0, spri = 0;
@@ -663,7 +681,7 @@ static int menu_lines(char lines[][64])
     Item *items = menu_items();
     int cnt = menu_count(), n = 0, lw = 0;
     for (int i = 0; i < cnt; i++) { int l = (int)strlen(items[i].label); if (l > lw) lw = l; }
-    snprintf(lines[n++], 64, s_menu ? "DEV MENU > ASSETS" : "NHL94 DEV MENU");
+    snprintf(lines[n++], 64, s_menu ? "SETTINGS > ASSETS" : "SETTINGS");
     for (int i = 0; i < cnt; i++) {
         if (items[i].value)
             snprintf(lines[n++], 64, "%c%-*s %s", i == s_sel ? '>' : ' ', lw + 1, items[i].label,
@@ -746,7 +764,7 @@ typedef struct { unsigned entry; int x, y; uint16_t attr; } SprRec;
 static int read_sprites(const GVDP *v, SprRec *out)
 {
     unsigned st = (v->reg[5] & 0x7Eu) << 9, link = 0; int n = 0;
-    for (int guard = 0; guard < 64; guard++) {
+    for (int guard = 0; guard < 80; guard++) {
         unsigned e = st + link * 8;
         out[n].entry = e;
         out[n].y = vr16(v, e) & 0x3FF;
@@ -754,7 +772,7 @@ static int read_sprites(const GVDP *v, SprRec *out)
         out[n].x = vr16(v, e + 6) & 0x1FF;
         n++;
         link = v->vram[(e + 3) & 0xFFFF] & 0x7F;
-        if (!link) break;
+        if (!link || link >= 80) break;
     }
     return n;
 }
@@ -780,7 +798,7 @@ static int v_interpolate(double phase, uint32_t *image, int stride, int height)
     int va = A->vsram[1] & 0x3FF, vb = B->vsram[1] & 0x3FF, dv = ((vb - va + 512) & 1023) - 512;
     if (abs(dv) < 64) s_scratch.vsram[1] = (uint16_t)((va + lerp_i(0, dv, phase)) & 0x3FF);
     /* Sprites. */
-    static SprRec sa[64], sb[64]; static uint8_t used[64];
+    static SprRec sa[80], sb[80]; static uint8_t used[80];
     int na = read_sprites(A, sa), nb = read_sprites(B, sb), matched = 0, moved = 0;
     memset(used, 0, sizeof used);
     memset(s_alt_ok, 0, sizeof s_alt_ok);
@@ -952,7 +970,7 @@ static void v_scanline_lazy(const GVDP *v, int line, int native_w, uint32_t *out
 {
     if (line == 0) {
         s_last_vdp = v;
-        s_rink = native_w == 256 && is_rink_scene(v);
+        s_rink = is_rink_scene(v);
         s_vint_handler = m68k_read32(0xFFFFB03Au) & 0xFFFFFF;
         if (getenv("NHL94_RINK_LOG")) {
             static int last = -1; static unsigned long fno;

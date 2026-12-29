@@ -125,7 +125,7 @@ function(add_recomp_mode TARGET PREFIX GAME_DIR ROM PORT_NATIVE PORT_ORACLE)
     set(SHARED_SRC
         ${RUNNER_SOURCES}
         ${GENERATED_SOURCES}
-        "${GAME}/${PREFIX}_spec.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/game/${PREFIX}_spec.c"
     )
     set(INCLUDES_NATIVE
         "${RUNNER_ROOT}" "${RUNNER_ROOT}/include" "${RUNNER_ROOT}/video"
@@ -168,6 +168,17 @@ function(add_recomp_mode TARGET PREFIX GAME_DIR ROM PORT_NATIVE PORT_ORACLE)
     endforeach()
 endfunction()
 
-add_recomp_mode(NHL94Recomp nhl94 "${CMAKE_CURRENT_SOURCE_DIR}/game" nhl94.bin 4392 4393)
+# Which ROM this build is for. build_linux.sh recognises it, and puts it in the build folder as game/nhl94.bin.
+set(NHL94_VERSION nhl94 CACHE STRING "Folder in versions/ that describes the ROM")
+set(NHL94_ROM_CRC32 0x9438F5DDu CACHE STRING "CRC32 of the ROM")
+set(NHL94_ROM_SIZE 0x100000u CACHE STRING "Size of the ROM")
+file(GLOB _version_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/versions/${NHL94_VERSION}/*.toml")
+foreach(_file ${_version_files})
+    get_filename_component(_name "${_file}" NAME)
+    configure_file("${_file}" "${CMAKE_BINARY_DIR}/game/${_name}" COPYONLY)
+endforeach()
+add_recomp_mode(NHL94Recomp nhl94 "${CMAKE_BINARY_DIR}/game" nhl94.bin 4392 4393)
+target_include_directories(NHL94Recomp PRIVATE game)
+target_compile_definitions(NHL94Recomp PRIVATE NHL94_ROM_CRC32=${NHL94_ROM_CRC32} NHL94_ROM_SIZE=${NHL94_ROM_SIZE})
 target_sources(NHL94Recomp PRIVATE game/nhl94_video.c game/nhl94_hdrink.c game/nhl94_actors.c game/nhl94_screens.c game/nhl94_tween.c)
 set_source_files_properties(game/nhl94_tween.c PROPERTIES COMPILE_OPTIONS "-O3;-march=native")

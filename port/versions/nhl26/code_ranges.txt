@@ -1,0 +1,10 @@
+# Where this ROM keeps code. Everything else is art and tables, which the converter would try to read as code.
+000000 0FFAC0
+1EFB58 1EFC42
+1F9590 1F95B6
+1F9A00 1F9B8A
+1FF002 1FF06E
+1FFA00 1FFA66
+1FFB20 1FFC66
+20011A 200AF6
+2095D6 20963E

@@ -6,6 +6,8 @@ rom = open(sys.argv[1], 'rb').read()
 MIN = 6
 # Code lives in two regions on this cartridge; the middle is graphics/data.
 CODE = ((0x200, 0x1C000), (0xF6000, 0x100000))
+if len(rom) > 0x100000:         # the 2026 edition: more code past the original, and data where some of it was
+    CODE = ((0x5B00, 0x1C000), (0xF6000, 0xFFAC0), (0x1EF000, 0x20A000))
 in_code = lambda x: any(lo <= x < hi for lo, hi in CODE)
 md = Cs(CS_ARCH_M68K, CS_MODE_BIG_ENDIAN | CS_MODE_M68K_000)
 L = lambda a: struct.unpack('>I', rom[a:a+4])[0]

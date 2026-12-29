@@ -16,13 +16,17 @@
 enum { COPY_FROM = 0xB000, COPY_BYTES = 0x1400,
        OBJECTS = 0xB04A, ORDER = 0xB88A, MARKERS = 0xBDB4, MARKER_SIZE = 0x1C, ARROWS = 0xBE88, ARROW_SIZE = 0x14,
        CAMERA_X = 0xBD1C, CAMERA_Y = 0xBD18, COLORS = 0xBD28, VIEW_FLAGS = 0xC2EC,
-       RINK = 0x5605A, FRAMES = 0x5DE7A, ANIMATIONS = 0x5B1C,
-       CENTER_Y = 368, CULL = 0x90, FLIP_X = 0x800, FLIP_Y = 0x1000 };
+       RINK = 0x5605A, FRAMES = 0x5DE7A,
+       CENTER_Y = 368, FLIP_X = 0x800, FLIP_Y = 0x1000 };
 
 /* ---- the ROM's art ---- */
 static inline uint16_t r16(uint32_t a) { return (uint16_t)(g_rom[a] << 8 | g_rom[a + 1]); }
 static inline int rs16(uint32_t a) { return (int16_t)r16(a); }
 static inline uint32_t r32(uint32_t a) { return (uint32_t)r16(a) << 16 | r16(a + 2); }
+/* ROM hacks move these, so they are read out of the game's own instructions. */
+static inline int animations(void) { return (int)r32(0xAEFC); }     /* movea.l #table,a0 */
+static inline int cull(void) { return r16(0x16940); }               /* cmp.w #limit,d0: how far from the camera sprites are made */
+static int s_half = 128;                                            /* half the console's own picture width */
 
 typedef struct { int dx, dy, tile, spec; } Piece;
 static int read_pieces(int frame, Piece *p)
@@ -193,11 +197,11 @@ static int next_drawing(int a, int frame, int attr, double *along)
 {
     int kind = s16(a + 0x58), facing = b8(a + 0x55) & 7;
     if (!kind) return -1;
-    int entry = ANIMATIONS + kind;
-    if (entry < 0 || entry > 0xFF000) return -1;
+    int entry = animations() + kind;
+    if (entry < 0 || entry > 0x3FF000) return -1;
     if (attr & FLIP_X) facing = -facing & 7;
     int first = entry + rs16((uint32_t)(entry + facing * 2)), here = first + s16(a + 0x5A);
-    if (first < 0 || here < 0 || here > 0xFFFF8) return -1;
+    if (first < 0 || here < 0 || here > 0x3FFFF8) return -1;
     int now = rs16((uint32_t)here), ticks = rs16((uint32_t)here + 2), next;
     if ((now & 0x7FF) != (frame & 0x7FF)) return -1;
     if (ticks < 0) {
@@ -241,7 +245,7 @@ static void read_hardware(const GVDP *v)
 {
     unsigned st = (v->reg[5] & 0x7Eu) << 9, link = 0;
     s_hards = 0;
-    for (int guard = 0; guard < 64; guard++) {
+    for (int guard = 0; guard < 80; guard++) {
         const uint8_t *e = &v->vram[(st + link * 8) & 0xFFFF];
         int look = e[4] << 8 | e[5];
         s_hard[s_hards++] = (Hard){ (e[6] << 8 | e[7]) & 0x1FF, (e[0] << 8 | e[1]) & 0x3FF, e[2] & 15, look & 0xF800, (int)link };
@@ -257,7 +261,7 @@ static int place(int a, Place *p)
     p->attr = s16(a + 4) & 0xFFFF; p->frame = s16(a + 6);
     if (z < 0 || p->frame <= 0) return 0;
     p->dx = (int16_t)(s16(a) - s16(CAMERA_X)); p->dy = (int16_t)(s16(a + 0x14) - s16(CAMERA_Y)) + z + (z >> 1);
-    p->x = p->dx + 0x100; p->y = 0xF0 - p->dy;
+    p->x = p->dx + s_half + 128; p->y = 0xF0 - p->dy;
     return 1;
 }
 
@@ -285,7 +289,7 @@ static int top_priority(const Place *p) { Piece q[32]; return read_pieces(p->fra
 
 static int count_matches(const uint8_t *ram, int *possible)
 {
-    static const uint8_t none[80]; uint8_t mine[80]; int n = 0;
+    static const uint8_t none[80]; uint8_t mine[80]; int n = 0, CULL = cull();
     s_seen = ram; *possible = 0;
     for (int k = 0; k < 16; k++) {
         Place p;
@@ -323,6 +327,8 @@ void nhl94_actors_frame(const GVDP *v, int pad, int smooth, NHL94Actors *out)
     static NHL94Image *markers[7];
     memset(out, 0, sizeof *out); out->rink_top = -9999;
     start_threads();
+    s_half = v->reg[12] & 1 ? 160 : 128;
+    int CULL = cull();
     read_hardware(v);
     /* The list on screen is the last one or the one before, depending on when it was sent to video memory. */
     int best = -1, could = 0, pick = 0;
@@ -337,7 +343,7 @@ void nhl94_actors_frame(const GVDP *v, int pad, int smooth, NHL94Actors *out)
     out->rink_top = CENTER_Y - s16(CAMERA_Y) - 112;
     watch_colors();
 
-    int reach = pad + 128 + 40;
+    int reach = pad + s_half + 40;
     for (int k = 0; k < 16; k++) {
         int a = OBJECTS + b8(ORDER + k) * 64, id = (a - OBJECTS) / 0x80; Place p; uint8_t mine[80];
         if (id < 0 || id > 15 || !place(a, &p) || abs(p.dy) > CULL) continue;
@@ -367,7 +373,7 @@ void nhl94_actors_frame(const GVDP *v, int pad, int smooth, NHL94Actors *out)
     static const int target[4] = { 0xBDD0, 0xBDEC, 0xBE24, 0xBE40 };
     for (int k = 0; k < 4; k++) {
         Place p; uint8_t mine[80]; int a = ARROWS + k * ARROW_SIZE;
-        if (!place(target[k], &p) || abs(p.dx) < 0x74 || abs(p.dx) > pad + 120 || abs(p.dy) >= 0x64) continue;
+        if (!place(target[k], &p) || abs(p.dx) < 0x74 || abs(p.dx) > pad + s_half - 8 || abs(p.dy) >= 0x64) continue;
         Place arrow = { s16(a), s16(a + 2), s16(a + 6), s16(a + 4) & 0xFFFF, 0, 0 };
         if (match(&arrow, out->hide, mine) >= 0) for (int i = 0; i < 80; i++) out->hide[i] |= mine[i];
     }

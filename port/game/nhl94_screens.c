@@ -13,8 +13,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { NONE, FLAT, PATTERN, SETUP, BOARD, TITLE };
-enum { PATTERN_MAP = 0x552BE, CARDS_MAP = 0xE91C0, SETUP_MAP = 0x4D62E, BOARD_MAP = 0xBDB6A, ROWS = 28 };
+enum { NONE, FLAT, PATTERN, SETUP, BOARD, TITLE, PHOTO };
+enum { CARDS_MAP = 0xE91C0, BOARD_MAP = 0xBDB6A, ROWS = 28 };
+/* ROM hacks replace these pictures, so they are found through the game's own instructions. A picture starts with offsets to
+ * its palette and its map, and the map with its width and height. */
+static unsigned picture_map(unsigned instruction)
+{
+    unsigned at = (unsigned)g_rom[instruction + 1] << 16 | (unsigned)g_rom[instruction + 2] << 8 | g_rom[instruction + 3];
+    unsigned map = at + ((unsigned)g_rom[at + 5] << 16 | (unsigned)g_rom[at + 6] << 8 | g_rom[at + 7]);
+    return map + 4 < 0x3FF000 ? map + 4 : 0;
+}
+#define PATTERN_MAP picture_map(0x173D8)
+#define SETUP_MAP picture_map(0xF823C)
+static int original_art(void) { return SETUP_MAP == 0x4D62E; }      /* our continuations of the '94 pictures only fit those */
+static int s_photo_w;               /* cells across the layer a photo is on */
+static unsigned s_photo;            /* and where it is */
 static int s_kind, s_base;          /* s_base: where the background's tiles start in video memory */
 
 static uint16_t s_cram[2][64];      /* the title's palette, last frame and this one */
@@ -64,28 +77,37 @@ static int is_map(const GVDP *v, unsigned layer, unsigned map, int w)
 /* The blue pattern repeats 10 cells across and 4 down, and every 9 cells down. s_pattern is one repeat of it.
  * s_kept is a copy from a screen that has been up for half a second, so its tiles have certainly finished loading. */
 static uint8_t s_pattern[72][80], s_kept[72][80];
-static int s_pattern_kept, s_steady;
+static int s_pattern_kept, s_steady, s_own_colours;    /* the last: draw the kept copy in the colours it had */
+static uint16_t s_kept_cram[64];
+static uint32_t faded(const GVDP *v, int c);
 static void keep_pattern(const GVDP *v)
 {
     for (int y = 0; y < 72; y++) for (int x = 0; x < 80; x++)
         s_pattern[y][x] = (uint8_t)tile_px(v, rom(PATTERN_MAP + (unsigned)((y >> 3) * 40 + (x >> 3)) * 2) + s_base, x, y);
-    if (++s_steady == 30) { memcpy(s_kept, s_pattern, sizeof s_kept); s_pattern_kept = 1; }
+    if (++s_steady == 30) { memcpy(s_kept, s_pattern, sizeof s_kept); memcpy(s_kept_cram, v->cram, sizeof s_kept_cram); s_pattern_kept = 1; }
 }
 
 int nhl94_screen_begin(const GVDP *v, int native_w)
 {
     int plane = v->reg[4] & 7, size = v->reg[16] & 0x33;
     unsigned b = (unsigned)plane << 13, a = (v->reg[2] & 0x38u) << 10, window = (v->reg[3] & (native_w == 320 ? 0x3Cu : 0x3Eu)) << 10;
-    s_kind = NONE;
+    s_kind = NONE; s_own_colours = 0;
     if (!(v->reg[1] & 0x40)) { s_steady = 0; return 0; }
-    if (plane == 5 && size == 3) s_kind = native_w == 256 ? TITLE : FLAT;       /* the title, and the logos before it */
+    if (plane == 5 && size == 3) {      /* the title, and the logos before it */
+        if (original_art()) s_kind = native_w == 256 ? TITLE : FLAT;
+        else { s_kind = PHOTO; s_photo = b; s_photo_w = 128; }
+    }
     else if (plane == 6 && size == 1 && native_w == 320) {
-        if (is_map(v, b, SETUP_MAP, 40)) s_kind = SETUP;
-        else {
-            /* the player cards share this pattern's border, but only have some of its tiles */
-            int cards = is_map(v, window, CARDS_MAP, 40), found = is_map(v, window, PATTERN_MAP, 40);
-            if (cards > found) { s_kind = s_pattern_kept ? PATTERN : FLAT; memcpy(s_pattern, s_kept, sizeof s_pattern); }
-            else if (found || is_map(v, a, PATTERN_MAP, 40) || is_map(v, b, PATTERN_MAP, 40)) { s_kind = PATTERN; keep_pattern(v); }
+        /* whichever matches best: some of these maps look alike */
+        int setup_ = is_map(v, b, SETUP_MAP, 40), cards = is_map(v, window, CARDS_MAP, 40), best = 0;
+        unsigned on = 0, places[3] = { window, a, b };
+        for (int i = 0; i < 3; i++) { int m = is_map(v, places[i], PATTERN_MAP, 40); if (m > best) { best = m; on = places[i]; } }
+        if (setup_ > best && setup_ >= cards) {
+            s_kind = original_art() ? SETUP : PHOTO; s_photo = b; s_photo_w = 64;
+        } else if (cards > best) {      /* the player cards have this pattern's border, but only some of its tiles */
+            s_kind = s_pattern_kept ? PATTERN : FLAT; s_own_colours = 1; memcpy(s_pattern, s_kept, sizeof s_pattern);
+        } else if (best) {
+            is_map(v, on, PATTERN_MAP, 40); s_kind = PATTERN; keep_pattern(v);      /* once more, to find where its tiles are */
         }
     } else if (plane == 6 && size == 1 && is_map(v, b, BOARD_MAP, 32)) s_kind = BOARD;
     if (s_kind != PATTERN) s_steady = 0;
@@ -97,6 +119,7 @@ int nhl94_screen_begin(const GVDP *v, int native_w)
 static uint32_t pattern(const GVDP *v, int x, int y)
 {
     int across = x >= 0 ? x / 80 : -((79 - x) / 80), i = s_pattern[mod(y - across * 32, 72)][x - across * 80];
+    if (s_own_colours) return faded(v, s_kept_cram[i]);
     return colour(v, i ? i : v->reg[7]);
 }
 
@@ -151,6 +174,16 @@ static uint32_t setup(const GVDP *v, int d, int y, int right)
     }
     if (in < steps + STEPS) return faded(v, nhl94_steps_colour(in - steps, y));
     return faded(v, nhl94_crowd_colour(d, y));
+}
+
+/* A photo from a ROM hack: mirrored at the edge and falling off into the dark, without the menus and lettering over it. */
+static uint32_t photo(const GVDP *v, int d, int y, int right, int native_w, int pad)
+{
+    int x = right ? native_w - d : d - 1, wide = s_photo_w; unsigned layer = s_photo;
+    if (y < (v->reg[18] & 31) * 8) { layer = (v->reg[3] & 0x3Eu) << 10; wide = native_w == 320 ? 64 : 32; }     /* the title's top is on the window layer */
+    int i = tile_px(v, word(v, layer + (unsigned)((y >> 3) * wide + (x >> 3)) * 2), x, y);
+    uint32_t c = colour(v, i ? i : v->reg[7]); int keep = 230 - 150 * d / (pad > 60 ? pad : 60);
+    return 0xFF000000u | (c >> 16 & 255) * (unsigned)keep >> 8 << 16 | (c >> 8 & 255) * (unsigned)keep >> 8 << 8 | (c & 255) * (unsigned)keep >> 8;
 }
 
 /* The scoreboard. Same idea: `d` counts outwards, and the right side is a mirror image. */
@@ -218,6 +251,7 @@ void nhl94_screen_sides(const GVDP *v, int line, const uint32_t *native, int nat
         case PATTERN: c = pattern(v, right ? native_w - 1 + d : -d, line); break;
         case SETUP:   c = setup(v, d, line, right); break;
         case BOARD:   c = board(v, d, line, right); break;
+        case PHOTO:   c = photo(v, d, line, right, native_w, pad); break;
         case TITLE:   c = title(v, d, line, right); break;
         }
         out[right ? pad + native_w - 1 + d : pad - d] = c;

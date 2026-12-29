@@ -56,35 +56,7 @@ static int nhl94_trace(void)
 
 static int nhl94_instruction_hook(uint32_t pc)
 {
-    if (pc == 0x016600u) { nhl94_actors_built(); return 0; }
-    if (!nhl94_trace()) return 0;
-    if (pc == 0x0FF338u || pc == 0x0FF344u) {
-        static unsigned n338;
-        if (pc == 0x0FF344u || ++n338 <= 3 || (g_cpu.D[1] & 0x80))
-            fprintf(stderr, "[nhl94] frame %llu pc=%06X D1=%08X SR=%04X A7=%08X\n",
-                    (unsigned long long)s_frame, pc, g_cpu.D[1], g_cpu.SR, g_cpu.A[7]);
-    }
-    if (pc >= 0x0FF218u && pc <= 0x0FF26Au && pc != 0x0FF338u) {
-        static unsigned seen[0x60];
-        if (seen[(pc - 0x0FF218u) / 2 & 0x3F]++ < 2)
-            fprintf(stderr, "[nhl94] frame %llu bisect %06X A7=%08X\n", (unsigned long long)s_frame, pc, g_cpu.A[7]);
-    }
-    if (pc == 0x0FF056u || pc == 0x0F8168u || pc == 0x0FB024u || pc == 0x01A050u || pc == 0x0172F4u || pc == 0x0172FAu)
-        fprintf(stderr, "[nhl94] frame %llu reached %06X A7=%08X\n", (unsigned long long)s_frame, pc, g_cpu.A[7]);
-    static int n;
-    if (pc == 0x01169Au && n < 40) {
-        n++;
-        fprintf(stderr, "[nhl94] blit#%d D0=%08X D1=%08X D2=%08X D3=%08X D5=%08X A0=%08X A1=%08X SP=%08X ret=%06X\n",
-                n, g_cpu.D[0], g_cpu.D[1], g_cpu.D[2], g_cpu.D[3], g_cpu.D[5],
-                g_cpu.A[0], g_cpu.A[1], g_cpu.A[7], m68k_read32(g_cpu.A[7]) & 0xFFFFFF);
-    }
-    if (pc == 0x0FF348u || pc == 0x0FF39Au) {
-        static unsigned c348, c39a;
-        unsigned *c = pc == 0x0FF348u ? &c348 : &c39a;
-        if ((++*c & (*c - 1)) == 0)
-            fprintf(stderr, "[nhl94] pc=%06X hits=%u b03e=%04X bf78=%04X\n", pc, *c,
-                    m68k_read32(0xFFFFB03Cu) & 0xFFFF, m68k_read32(0xFFFFBF76u) & 0xFFFF);
-    }
+    if (pc == 0x016600u) nhl94_actors_built();
     return 0;
 }
 
@@ -108,10 +80,10 @@ static void nhl94_frame_pre(uint64_t frame) { (void)frame; nhl94_dev_frame(); }
 const GameSpec g_game_spec = {
     .video                 = &nhl94_video,
     .on_frame_pre          = nhl94_frame_pre,
-    .display_name          = "NHL Hockey '94",
+    .display_name          = NHL94_ROM_CRC32 == 0xA9A06B92u ? "NHL 2026 - 94 Edition" : "NHL Hockey '94",
     .short_name            = "NHL94",
-    .expected_rom_crc32    = 0x9438F5DDu,
-    .expected_rom_size     = 0x100000u,
+    .expected_rom_crc32    = NHL94_ROM_CRC32,
+    .expected_rom_size     = NHL94_ROM_SIZE,
     .tier3_floor_default   = 1,
     .instruction_hook      = nhl94_instruction_hook,
     .on_frame_post         = nhl94_frame_post,

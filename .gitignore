@@ -19,3 +19,5 @@ port/**/generated/
 *.sav
 *.replay*
 nhl94_dev.ini
+# Your ROMs, saves, settings and finished games
+port/data/

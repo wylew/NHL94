@@ -1,10 +1,11 @@
 """Plays the same scripted match with the new drawing off and on, and checks the game's memory is identical.
 
-  python3 tools/check_unchanged.py            (after build_linux.sh; needs xvfb to run without a screen)"""
+  python3 tools/check_unchanged.py nhl94 [frames]      (after build_linux.sh; needs xvfb to run without a screen)"""
 import os, random, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FRAMES = int(sys.argv[1]) if len(sys.argv) > 1 else 6000
+VERSION = sys.argv[1] if len(sys.argv) > 1 else "nhl94"
+FRAMES = int(sys.argv[2]) if len(sys.argv) > 2 else 6000
 SETTINGS = {
     "original": "Widescreen=0\nAnim in-between=0\n",
     "16:9, smooth": "Widescreen=1\nAnim in-between=2\n",
@@ -26,7 +27,7 @@ def play(settings):
             f.write(settings)
         with open(f"{d}/keys", "w") as f:
             f.write(script())
-        command = [f"{HERE}/build/NHL94Recomp", f"{HERE}/game/nhl94.bin", "--no-launcher", "--turbo", "--input-script", "keys",
+        command = [f"{HERE}/build/{VERSION}/NHL94Recomp", f"{HERE}/data/{VERSION}/rom.bin", "--no-launcher", "--turbo", "--input-script", "keys",
                    "--max-frames", str(FRAMES + 1)]
         if shutil.which("xvfb-run"):
             command = ["xvfb-run", "-a"] + command
