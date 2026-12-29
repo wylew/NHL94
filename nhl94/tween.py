@@ -6,6 +6,8 @@ has to land somewhere, so nobody loses a limb and the result stays on the origin
 """
 import numpy as np
 
+from .stick import Stick, swing, take_off
+
 REACH = 12           # furthest a part may move between two drawings, in pixels
 PATCH = 2            # compares (2 * PATCH + 1) squares
 SMOOTH = 0.35        # how strongly neighbors must agree
@@ -80,9 +82,29 @@ def between(a, b, t, colors):
     y0, x0 = max(0, y0 - 4), max(0, x0 - 4)
     y1, x1 = min(a.shape[0], y1 + 4), min(a.shape[1], x1 + 4)
     crop = np.s_[y0:y1, x0:x1]
+    new = _draw(a, b, t, colors, crop, True)
+    if not holds_together(new, a, b):
+        other = _draw(a, b, t, colors, crop, False)
+        if holds_together(other, a, b):
+            return other
+    return new
+
+
+def _draw(a, b, t, colors, crop, swinging):
     out = np.zeros_like(a)
     # start from whichever drawing is closer, so there is always one complete player to move
-    out[crop] = _move(a[crop], b[crop], t, colors) if t < 0.5 else _move(b[crop], a[crop], 1 - t, colors)
+    bare_a, bare_b = take_off(a), take_off(b)
+    stick_a, stick_b = Stick(a, bare_a), Stick(b, bare_b)
+    path = swing(stick_a, stick_b, t) if swinging and stick_a.ok and stick_b.ok else None
+    if path is None:        # no clear swing: move the stick like any other part
+        bare_a, bare_b = a, b
+    out[crop] = _move(bare_a[crop], bare_b[crop], t, colors) if t < 0.5 else _move(bare_b[crop], bare_a[crop], 1 - t, colors)
+    if path is not None:
+        near = stick_a if t < 0.5 else stick_b
+        for y, x in path:
+            if 0 <= y < out.shape[0] and 0 <= x < out.shape[1]:
+                if near.in_front or out[y, x] == 0 or is_shadow(out[y, x]):
+                    out[y, x] = near.color
     return out
 
 

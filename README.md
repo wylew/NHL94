@@ -31,6 +31,7 @@ Videos are saved in `out/`, which git ignores.
 | `nhl94/rom.py` | Reads tiles, player frames and the rink from the ROM |
 | `nhl94/scene.py` | Draws a match from the game's memory at any size |
 | `nhl94/tween.py` | Makes in-between animation drawings from the original pixels |
+| `nhl94/stick.py` | Swings the stick between drawings |
 | `nhl94/smooth.py` | Shows them in time with the game's animation clock |
 | `nhl94/game.py` | Runs the game and exposes its memory |
 | `docs/widescreen.md` | Addresses and formats, for porting this elsewhere |

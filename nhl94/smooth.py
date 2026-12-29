@@ -1,8 +1,9 @@
 """Shows in-between drawings, timed by the game's own animation clock. The game never knows.
 
-Two things get extra drawings:
+Three things get extra drawings:
   - each animation (a stride, a shot, a fall), between one original drawing and the next
   - turns, between one facing and the next
+  - shots that jump: letting go early skips straight from the wind-up to the follow-through
 """
 import functools
 import struct
@@ -16,7 +17,8 @@ from .tween import between, holds_together
 ANIMATIONS = 0x5B1C     # an object's +$58 is an offset from here: 8 facings, flags, then (drawing, ticks) pairs
 STRIDES = {0x5D0, 0xA92}  # one-shot animations that the game restarts for as long as the player skates
 LONGEST = 12            # spread a change over at most this many ticks, so held poses stay held
-TURN_TICKS = 4
+SHOTS = {0x718, 0x78A, 0x7FC, 0x92E}
+TURN_TICKS = 4          # turns and jumps can't be seen coming, so the extra drawings follow them
 
 
 class SmoothScene(Scene):
@@ -72,14 +74,17 @@ class SmoothScene(Scene):
         coming = self.next_drawing(ram, a, frame, attr)
         facing, kind = ram[a + 0x55] & 7, s16(ram, a + 0x58)
         old = self.last.get(a)
-        if self.turns and old and old["facing"] != facing and old["kind"] == kind and old["tick"] >= self.tick - 2 \
-                and (facing - old["facing"]) & 7 in (1, 7) and frame != old["frame"]:
+        turned = old and old["facing"] != facing and old["kind"] == kind and (facing - old["facing"]) & 7 in (1, 7)
+        jumped = old and old["facing"] == facing and (kind in SHOTS or old["kind"] in SHOTS) \
+            and frame & 0x7FF != (old["expected"] or 0) & 0x7FF
+        if self.turns and (turned or jumped) and old["tick"] >= self.tick - 2 and frame != old["frame"]:
             turn = {"from": (old["frame"], old["attr"]), "at": self.tick}
         else:
             turn = old["turn"] if old else None
-            if turn and (self.tick - turn["at"] >= TURN_TICKS or (old and old["kind"] != kind)):
+            if turn and (self.tick - turn["at"] >= TURN_TICKS or old["frame"] != frame):
                 turn = None
-        self.last[a] = {"facing": facing, "kind": kind, "frame": frame, "attr": attr, "tick": self.tick, "turn": turn}
+        self.last[a] = {"facing": facing, "kind": kind, "frame": frame, "attr": attr, "tick": self.tick, "turn": turn,
+                        "expected": coming[0] if coming else None}
         if turn:
             step = 1 + (self.tick - turn["at"]) * 2 // TURN_TICKS      # two drawings, two ticks each
             image = self.tween(*turn["from"], frame, attr, step, 3)
