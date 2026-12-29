@@ -24,6 +24,7 @@
 #include "nhl94_video.h"
 #include "nhl94_hdrink.h"
 #include "nhl94_actors.h"
+#include "nhl94_screens.h"
 #include "app_config.h"
 #include "input_map.h"
 
@@ -141,6 +142,8 @@ void nhl94_dev_frame(void)
     if (!inited) { inited = 1; settings_load(); apply_side_effects();
                    if (getenv("NHL94_DEV_OPEN")) s_open = 1;
                    if (getenv("NHL94_DEV_ASSETS")) s_menu = 1; }
+    { static int frames, at = -1; if (at < 0) { const char *t = getenv("NHL94_FREEZE_TEST"); at = t ? atoi(t) : 0; }
+      if (at && !s_open && ++frames == at) s_open = 1; }
     static uint8_t prev[SDL_NUM_SCANCODES];
     int n = 0;
     const uint8_t *k = SDL_GetKeyboardState(&n);
@@ -260,14 +263,14 @@ static int rink_layout(const GVDP *v)
     if ((v->reg[4] & 7) << 13 != 0xC000) return 0;        /* plane B */
     if ((v->reg[16] & 0x33) != 0x01) return 0;            /* 64x32 planes */
     if (v->reg[11] & 4) return 0;                         /* column vscroll */
-    if (v->reg[17] || v->reg[18]) return 0;               /* window plane */
+    if (v->reg[17] || (v->reg[18] && v->reg[18] != 28)) return 0;   /* window layer: off, or the whole screen as in a replay */
     return 1;
 }
 
 static int is_rink_scene(const GVDP *v)
 {
     static int sticky;
-    if (!rink_layout(v)) { sticky = 0; return 0; }
+    if (!rink_layout(v) || (v->reg[18] && nhl94_screen_begin(v, 256))) { sticky = 0; return 0; }
     /* Gameplay installs $015D9A. Whistles, fades and DMA waits swap in
      * $015E4C for a few dozen frames with the rink still on screen, so once
      * a rink scene is up it stays up while the layout above is unchanged. */
@@ -496,7 +499,8 @@ static void compose_rink_line(const GVDP *v, int line, uint32_t *out, int width)
     int ha = (int16_t)vr16(v, hs + hl * 4), hb = (int16_t)vr16(v, hs + hl * 4 + 2);
     int va = v->vsram[0] & 0x3FF, vb = v->vsram[1] & 0x3FF;
     int pad = (width - 256) / 2;
-    int lake = S.theme == THEME_LAKE;
+    int lake = S.theme == THEME_LAKE, apw = pw;
+    if (v->reg[18] == 28) { pa = (v->reg[3] & 0x3Eu) << 10; apw = 32; ha = va = 0; }     /* a replay's controls */
     if (line == 0) { s_cam_x = -hb; s_cam_y = vb; s_frame_hb = hb; s_frame_vb = vb; s_frame_pad = pad; s_frame_w = width; }
 
     /* Sprites on this line (list order = priority order), H32 limits. */
@@ -557,7 +561,7 @@ static void compose_rink_line(const GVDP *v, int line, uint32_t *out, int width)
         int hud_row = S.hud_edges && pad > 0 && line >= 180;   /* clock/score boxes */
         if (hud_row) ax = x < width / 2 ? x : x - (width - 256);
         if (ax >= 0 && ax < 256 && (!hud_row || (x < width / 2) == (ax < 128)))
-            aci = plane_px(v, pa, pw, ph, ax - ha, line + va, &api);
+            aci = plane_px(v, pa, apw, ph, ax - ha, line + va, &api);
         /* Sprites: first opaque pixel in list order. */
         int sci = 0, spri = 0;
         for (int i = 0; i < ns; i++) {
@@ -911,9 +915,27 @@ static int v_width(int dw, int dh, int nw, int nh)
     int w = WS_WIDTHS[S.ws];
     return w > nw ? w : 0;
 }
-static int v_renderer_enabled(void)
+/* Always ours, so the menu can show a frozen picture whatever is turned on. */
+static int v_renderer_enabled(void) { return 1; }
+static int anything_on(void)
 {
-    return S.ws != WS_OFF || S.theme != THEME_ARENA || S.rink_style == RS_HD || S.players == PS_SMOOTH || S.anim_blend == AB_DRAWN || getenv("NHL94_RENDER_TEST") != NULL;
+    return S.ws != WS_OFF || S.theme != THEME_ARENA || S.rink_style == RS_HD || S.players == PS_SMOOTH || S.anim_blend == AB_DRAWN ||
+           S.unlimited_sprites || getenv("NHL94_RENDER_TEST") != NULL;
+}
+
+/* The last frame as the game left it, for redrawing while it is frozen. */
+static GVDP s_held;
+static uint32_t s_held_rows[224][320];
+static int s_held_w, s_known;
+
+/* A line of a screen that isn't live play: the game's own picture in the middle, continued to both sides. */
+static void screen_line(const GVDP *v, int line, const uint32_t *native, int native_w, uint32_t *out, int width)
+{
+    int pad = (width - native_w) / 2;
+    if (pad < 0) pad = 0;
+    for (int x = 0; x < width; x++) out[x] = 0xFF000000u;
+    memcpy(out + pad, native, (size_t)(native_w < width ? native_w : width) * sizeof *out);
+    if (s_known && pad > 0) nhl94_screen_sides(v, line, native, native_w, out, width);
 }
 
 static long s_test_lines, s_test_bad;
@@ -929,6 +951,8 @@ static void v_scanline_lazy(const GVDP *v, int line, int native_w, uint32_t *out
             fno++;
             if (s_rink != last) { fprintf(stderr, "[nhl94-video] f%lu rink=%d handler=%06X\n", fno, s_rink, (unsigned)s_vint_handler); last = s_rink; }
         }
+        memcpy(&s_held, v, sizeof s_held); s_held_w = native_w;
+        s_known = !s_rink && nhl94_screen_begin(v, native_w);
         if (s_rink) nhl94_actors_frame(v, (width - native_w) / 2, S.anim_blend == AB_DRAWN, &s_live);
         s_actors = &s_live;
         memset(s_tile_class, 0, sizeof s_tile_class);
@@ -936,12 +960,10 @@ static void v_scanline_lazy(const GVDP *v, int line, int native_w, uint32_t *out
             fprintf(stderr, "[nhl94-video] render test: %ld of %ld rink lines differ from native\n",
                     s_test_bad, s_test_lines);
     }
-    if (!s_rink) {
+    if (!s_rink || !anything_on()) {
         const uint32_t *n = native_row(ctx);
-        uint32_t fill = 0xFF000000u;
-        int pad = (width - native_w) / 2;
-        for (int x = 0; x < width; x++) out[x] = fill;
-        memcpy(out + (pad > 0 ? pad : 0), n, (size_t)(native_w < width ? native_w : width) * sizeof *out);
+        if (line < 224 && native_w <= 320) memcpy(s_held_rows[line], n, (size_t)native_w * sizeof *n);
+        if (!s_rink) screen_line(v, line, n, native_w, out, width); else memcpy(out, n, (size_t)width * sizeof *out);
         return;
     }
     compose_rink_line(v, line, out, width);
@@ -954,6 +976,42 @@ static void v_scanline_lazy(const GVDP *v, int line, int native_w, uint32_t *out
         static int shown;
         if (diff && shown < 5) { shown++; fprintf(stderr, "[nhl94-video] line %d: %d px differ\n", line, diff); }
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* The frozen picture behind the menu (runner: game_video_frozen_frame) */
+/* ------------------------------------------------------------------ */
+int game_video_menu_open(void) { return s_open; }
+
+/* While the menu is open the game doesn't run. Redraws its last frame with the current settings, so changes show at once. */
+int game_video_frozen_frame(const uint32_t **out, int *w, int *h, int *stride, int *view_w)
+{
+    static uint32_t image[224][LAYER_W];
+    if (!s_open || !s_held_w) return 0;
+    nhl94_dev_frame();
+    if (!s_open) return 0;
+    int width = WS_WIDTHS[S.ws] > s_held_w ? WS_WIDTHS[S.ws] : s_held_w;
+    s_known = !s_rink && nhl94_screen_begin(&s_held, s_held_w);
+    if (s_rink) nhl94_actors_frame(&s_held, (width - s_held_w) / 2, S.anim_blend == AB_DRAWN, &s_live);
+    s_actors = &s_live;
+    memset(s_tile_class, 0, sizeof s_tile_class);
+    for (int line = 0; line < 224; line++) {
+        if (s_rink) compose_rink_line(&s_held, line, image[line], width);
+        else screen_line(&s_held, line, s_held_rows[line], s_held_w, image[line], width);
+        overlay_scanline(&s_held, line, image[line], width);
+    }
+    /* NHL94_FREEZE_TEST=frame: opens the menu at that frame for 40 passes, saving the picture as freeze.ppm. */
+    static int passes;
+    if (getenv("NHL94_FREEZE_TEST") && ++passes == 40) {
+        FILE *f = fopen("freeze.ppm", "wb"); s_open = 0;
+        if (f) { fprintf(f, "P6\n%d 224\n255\n", width);
+            for (int y = 0; y < 224; y++) for (int x = 0; x < width; x++) { uint32_t c = image[y][x]; fputc(c >> 16 & 255, f); fputc(c >> 8 & 255, f); fputc(c & 255, f); }
+            fclose(f); }
+    }
+    *out = &image[0][0]; *w = *view_w = width; *h = 224; *stride = LAYER_W;
+    const uint32_t *big; int bw, bh;
+    if (game_video_hires_frame(*out, width, 224, LAYER_W, &big, &bw, &bh)) { *out = big; *w = *stride = bw; *h = bh; }
+    return 1;
 }
 
 const GameVideo nhl94_video = {

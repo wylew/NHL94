@@ -16,11 +16,11 @@ sudo apt install git cmake ninja-build gcc g++ libsdl2-dev python3
 
 The ROM must be the common USA/Europe release: CRC32 `9438F5DD`, SHA-1 `7b1489ab501258133bf03e5f0892b77d04312580`.
 
-SDL controllers work: D-pad, B = A, A = B, X = C, Start. LB/RB quick save and load. F1 or Esc opens the engine's settings.
+SDL controllers work: D-pad, B = A, A = B, X = C, Start. LB/RB quick save and load. Esc quits the game.
 
 ## Settings
 
-Press `` ` ``, or hold Back and press Y. Settings are saved in `nhl94_dev.ini`, in the folder you run from.
+Press `` ` ``, or hold Back and press Y. The game freezes while the menu is open, and changes show right away. Esc goes back. Settings are saved in `nhl94_dev.ini`, in the folder you run from.
 
 | Setting | Starts as | |
 |---|---|---|
@@ -36,6 +36,7 @@ Press `` ` ``, or hold Back and press Y. Settings are saved in `nhl94_dev.ini`, 
 
 - `game/nhl94_video.c` draws each line of a rink scene from the console's video memory, wider than the original.
 - `game/nhl94_actors.c` copies the game's memory at the moment the game builds its sprite list, then works out which hardware sprites each player should have made. If they are all on screen, that player can be redrawn in place with a smoother picture. Players the game left out for being too far to the side are drawn from the ROM's art. Anything that doesn't match exactly is left alone.
+- `game/nhl94_screens.c` widens everything else: title, setup, matchups, scoreboard, stats. The game has no hidden art there, so each screen is continued from its own background, which is recognized by its map in the ROM.
 - `game/nhl94_tween.c` makes the in-between drawings while you play. It is a C version of `../nhl94/tween.py` and `stick.py`; see `../docs/animation.md`.
 
 ## How the conversion finds code
@@ -45,7 +46,7 @@ The converter follows the game's code from its start, and needs help with functi
 ## Known limits
 
 - A new movement shows its original drawings for the first few hundredths of a second, until the in-betweens are made.
-- Menus, the pause screen and instant replay stay 4:3, in the middle.
+- Screens we don't recognize keep black sides. Playoff and season screens, shootouts and the trophy scene haven't been checked.
 - Not tested yet: a full game, shootouts, season and playoff modes, battery saves, more than one player.
 - Set `NHL94_RENDER_TEST=1` with widescreen off to compare the drawing with the console's own picture.
 
@@ -54,4 +55,4 @@ The converter follows the game's code from its start, and needs help with functi
 The engine is [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by Matthew Stanley, downloaded by the build script at a fixed version. It is under the PolyForm Noncommercial License, so this port is for **noncommercial use only**. See `ENGINE-LICENSE.md` and `ENGINE-PERMISSIONS.md`. The two `.patch` files are changes to that engine and fall under the same terms:
 
 - `m68k-core-nhl94.patch` teaches the converter about this game's wait loops, inline arguments and stack handling.
-- `runner-nhl94.patch` lets the sound chip answer in time, and adds the high-resolution picture hook.
+- `runner-nhl94.patch` lets the sound chip answer in time, and adds hooks for the high-resolution picture and for freezing the game.

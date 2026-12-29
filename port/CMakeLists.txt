@@ -169,5 +169,5 @@ function(add_recomp_mode TARGET PREFIX GAME_DIR ROM PORT_NATIVE PORT_ORACLE)
 endfunction()
 
 add_recomp_mode(NHL94Recomp nhl94 "${CMAKE_CURRENT_SOURCE_DIR}/game" nhl94.bin 4392 4393)
-target_sources(NHL94Recomp PRIVATE game/nhl94_video.c game/nhl94_hdrink.c game/nhl94_actors.c game/nhl94_tween.c)
+target_sources(NHL94Recomp PRIVATE game/nhl94_video.c game/nhl94_hdrink.c game/nhl94_actors.c game/nhl94_screens.c game/nhl94_tween.c)
 set_source_files_properties(game/nhl94_tween.c PROPERTIES COMPILE_OPTIONS "-O3;-march=native")

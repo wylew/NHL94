@@ -1,8 +1,8 @@
 diff --git a/runner/main.c b/runner/main.c
-index 60a0cce..3df1a63 100644
+index 60a0cce..0a52d5d 100644
 --- a/runner/main.c
 +++ b/runner/main.c
-@@ -1246,6 +1246,10 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
+@@ -1246,6 +1246,14 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
   * and GROWNS2 saves are rejected with a clear message rather than misloaded. */
  static const char OWN_SAVE_MAGIC[8] = "GROWNS3\0";
  #include "host_state.h"
@@ -10,10 +10,57 @@ index 60a0cce..3df1a63 100644
 + * the native image this frame (weak: games without it link unchanged). */
 +extern int game_video_hires_frame(const uint32_t *native,int w,int h,int stride,
 +                                  const uint32_t **out,int *out_w,int *out_h) __attribute__((weak));
++/* Optional game hooks: a game-owned menu is open (it gets Escape), and the
++ * picture to show instead of running the game (return 0 to run it). */
++extern int game_video_menu_open(void) __attribute__((weak));
++extern int game_video_frozen_frame(const uint32_t **out,int *w,int *h,int *stride,int *view_w) __attribute__((weak));
  
  int runner_save_state_file(const char *path)
  {
-@@ -4144,6 +4148,23 @@ session_begin:;
+@@ -3566,7 +3574,7 @@ session_begin:;
+                     overlay_request = 1; continue;
+                 }
+ #if !RECOMP_LAUNCHER
+-                if (ev.key.keysym.sym == SDLK_ESCAPE) { running = 0; window_close_requested = 1; break; }
++                if (ev.key.keysym.sym == SDLK_ESCAPE && !(game_video_menu_open && game_video_menu_open())) { running = 0; window_close_requested = 1; break; }
+ #endif
+ 
+                 /* Fullscreen toggle: F11, Alt+Enter, or Cmd/Ctrl+F.
+@@ -3692,6 +3700,33 @@ session_begin:;
+ #endif
+           audio_set_playback_enabled(!turbo); }
+ 
++        /* Frozen: no guest tick, input, audio or frame count this pass. */
++        if (game_video_frozen_frame && !benchmark_frames && !runtime_measure_frames
++#if GENESIS_HAS_RECOMP_NET
++            && !genesis_netplay_active()
++#endif
++            ) {
++            const uint32_t *px=NULL;int fw=0,fh=0,fstride=0,view_w=0;
++            if(game_video_frozen_frame(&px,&fw,&fh,&fstride,&view_w)) {
++                static SDL_Texture *held;static int held_w,held_h;
++                if(!held||held_w!=fw||held_h!=fh) {
++                    if(held)SDL_DestroyTexture(held);
++                    held=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,fw,fh);
++                    held_w=fw;held_h=fh;
++                    if(held)SDL_SetTextureScaleMode(held,s_frame_texture_filtered?SDL_ScaleModeLinear:SDL_ScaleModeNearest);
++                }
++                s_screen_width=view_w;s_screen_height=224;
++                update_render_logical_size(renderer);
++                SDL_RenderClear(renderer);
++                if(held){SDL_UpdateTexture(held,NULL,px,fstride*(int)sizeof(uint32_t));SDL_RenderCopy(renderer,held,NULL,NULL);}
++                SDL_RenderPresent(renderer);
++                SDL_Delay(8);
++                frame_pacer_reset(&frame_pacer);
++                presentation_clock_reset(&presentation_clock);
++                continue;
++            }
++        }
++
+ #if GENESIS_HAS_RECOMP_NET
+         if (genesis_netplay_active()) {
+             uint32_t desync_tick = 0, local_hash = 0, remote_hash = 0;
+@@ -4144,6 +4179,23 @@ session_begin:;
                      frame_texture=enhanced;SDL_QueryTexture(enhanced,NULL,NULL,&src.w,&src.h);src.x=src.y=0;}
              }gvdp_hd_release(job);}
          }
