@@ -26,3 +26,6 @@ void nhl94_actors_built(void);
 void nhl94_actors_frame(const struct GVDP *v, int pad, int smooth, NHL94Actors *out);
 /* Palette index of the real crowd art, `depth` pixels out from the edge of the original rink picture. */
 int nhl94_crowd_pixel(const struct GVDP *v, int depth, int row);
+/* The same crowd, and the dark steps in front of it, as console colours read straight from the ROM. For the menus. */
+int nhl94_crowd_colour(int depth, int row);
+int nhl94_steps_colour(int depth, int row);

@@ -1,11 +1,12 @@
 /* nhl94_screens.c: see nhl94_screens.h.
  *
  * The game has no art beyond the edges of these screens, so each is continued from its own: the blue pattern carries on
- * repeating, the setup rink's boards keep running down their line, the scoreboard gets more roof, crowd, glass and ice,
+ * repeating, the setup rink's boards run on down with the arena crowd behind them, the scoreboard gets more roof, crowd, glass and ice,
  * and the title painting's boards follow their perspective. Everything is read from video memory and the live palette,
  * so fades and team colours work by themselves. A screen is recognised by comparing it with its background map in the
  * ROM; one we don't recognise keeps black sides. */
 #include "nhl94_screens.h"
+#include "nhl94_actors.h"
 #include "genesis_runtime.h"
 #include "video/genesis_vdp.h"
 #include "video/genesis_dac.h"
@@ -99,20 +100,47 @@ static uint32_t pattern(const GVDP *v, int x, int y)
     return colour(v, i ? i : v->reg[7]);
 }
 
-/* The rink behind the setup menu. `d` is how far outside the picture, from 1; the right side is a mirror image. */
-static uint32_t setup(const GVDP *v, int d, int y, int right)
+/* A colour that isn't in this screen's palette, dimmed to match if the screen is fading. */
+static uint32_t faded(const GVDP *v, int c)
 {
-    enum { ACROSS = 22, DOWN = 56, STEP = 17 };         /* the boards' slope, and the height of one row of seats */
-#define AT(X, Y) back(v, right ? 319 - (X) : (X), Y)
-    int edge = 128 + d * DOWN / ACROSS;                 /* where the foot of the boards is, this far out */
-    if (y >= edge) {
-        if (y >= 104 && y < 112) return AT(24 + (-d & 7), y);   /* the blue line */
-        return colour(v, v->reg[7]);
+    static uint16_t cram[64]; static int now, full = 1, lit = 1, black;
+    if (black != !(g_ram[0xBD2A] | g_ram[0xBD2B]) || memcmp(cram, v->cram, sizeof cram)) {
+        black = !(g_ram[0xBD2A] | g_ram[0xBD2B]); memcpy(cram, v->cram, sizeof cram); now = full = 0;
+        for (int i = 0; i < 64; i++) {
+            int goal = g_ram[0xBD28 + i * 2] << 8 | g_ram[0xBD29 + i * 2];     /* the palette it is fading to */
+            for (int k = 1; k < 12; k += 4) { now += cram[i] >> k & 7; full += goal >> k & 7; }
+        }
+        if (full) lit = full; else full = lit;      /* fading out: the goal is black, so compare with how it was */
+        if (now > full) now = full;
     }
-    int k = (d + ACROSS - 1) / ACROSS, x = k * ACROSS - d, up = y - k * DOWN;
-    while (up < 0) up += STEP * 2;
-    return AT(x, up);
-#undef AT
+    int out = 0;
+    for (int k = 1; k < 12; k += 4) out |= ((c >> k & 7) * now + full / 2) / full << k;
+    return genesis_dac_cram_to_argb((uint16_t)out, GENESIS_DAC_NORMAL);
+}
+
+/* The rink behind the setup menu. `d` is how far outside the picture, from 1. Both sides are the same. The
+ * boards carry on along the line they leave the picture on, 5 across for every 12 down, with the crowd behind them. */
+static uint32_t setup(const GVDP *v, int d, int y)
+{
+    enum { ICE_SHADOW = 0xAAA, KICK_PLATE = 0x2AC, BLACK = 0, BOARDS = 0xCCC, EDGE = 0x444, GLASS = 0xC86, GLINT = 0xEA8, RAIL = 0xCCC };
+    int foot = (122 - y) * 5 / 12, in = foot + d;       /* how far behind the foot of the boards this is */
+    if (in < -6) return colour(v, v->reg[7]);
+    if (in < 0) return (d + y) & 1 ? faded(v, ICE_SHADOW) : colour(v, v->reg[7]);
+    if (y < 78) {                                       /* the outside wall of the original penalty boxes */
+        if (d == 1 || d == 5) return faded(v, EDGE);
+        if (d < 5) return faded(v, d == 2 ? RAIL : 0x888);
+    } else {
+        int post = (y + in / 2) % 36 == 0;
+        if (in < 2) return faded(v, KICK_PLATE);
+        if (in < 3) return faded(v, BLACK);
+        if (in < 11) return faded(v, post ? 0x888 : BOARDS);
+        if (in < 12) return faded(v, EDGE);
+        if (in < 21) return faded(v, post ? EDGE : (y + in * 2) % 36 < 7 ? GLINT : GLASS);
+        if (in < 22) return faded(v, RAIL);
+        if (in < 23) return faded(v, EDGE);
+        if (in < 33) return faded(v, nhl94_steps_colour(in - 23, y));
+    }
+    return faded(v, nhl94_crowd_colour(d, y));
 }
 
 /* The scoreboard. Same idea: `d` counts outwards, and the right side is a mirror image. */
@@ -178,7 +206,7 @@ void nhl94_screen_sides(const GVDP *v, int line, const uint32_t *native, int nat
         switch (s_kind) {
         case FLAT:    c = native[right ? native_w - 1 : 0]; break;
         case PATTERN: c = pattern(v, right ? native_w - 1 + d : -d, line); break;
-        case SETUP:   c = setup(v, d, line, right); break;
+        case SETUP:   c = setup(v, d, line); break;
         case BOARD:   c = board(v, d, line, right); break;
         case TITLE:   c = title(v, d, line, right); break;
         }

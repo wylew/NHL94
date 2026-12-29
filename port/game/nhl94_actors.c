@@ -374,16 +374,27 @@ void nhl94_actors_frame(const GVDP *v, int pad, int smooth, NHL94Actors *out)
 }
 
 /* ---- the stands ---- */
-int nhl94_crowd_pixel(const GVDP *v, int depth, int row)
+/* A pixel of the whole rink picture, as a palette index. Tiles come from `vram` during play, or straight from the ROM. */
+static int rink_pixel(const uint8_t *vram, int x, int y)
+{
+    uint32_t map = RINK + r32(RINK + 4);
+    int word = r16(map + 4 + 2 * (uint32_t)((y >> 3) * r16(map) + (x >> 3)));
+    int tx = word & FLIP_X ? 7 - (x & 7) : x & 7, ty = word & FLIP_Y ? 7 - (y & 7) : y & 7, at = ((word & 0x7FF) << 5) + ty * 4 + (tx >> 1);
+    uint8_t b = vram ? vram[at] : g_rom[RINK + 10 + at];
+    b = tx & 1 ? b & 15 : b >> 4;
+    return b ? (word >> 13 & 3) << 4 | b : 0;
+}
+
+static int crowd(const uint8_t *vram, int depth, int row)
 {
     enum { TOP = 496, ROWS = 144, COLS = 24 };          /* a patch of plain crowd in the original picture */
     int strip = depth / COLS, x = depth % COLS;
     if (strip % 2 == 0) x = COLS - 1 - x;               /* mirrored and staggered, so the repeat doesn't show */
-    int y = ((row - strip * 56) % ROWS + ROWS) % ROWS + TOP;
-    uint32_t map = RINK + r32(RINK + 4);
-    int word = r16(map + 4 + 2 * (uint32_t)((y >> 3) * r16(map) + (x >> 3)));
-    int tx = word & FLIP_X ? 7 - (x & 7) : x & 7, ty = word & FLIP_Y ? 7 - (y & 7) : y & 7;
-    uint8_t b = v->vram[((word & 0x7FF) << 5) + ty * 4 + (tx >> 1)];
-    b = tx & 1 ? b & 15 : b >> 4;
-    return b ? (word >> 13 & 3) << 4 | b : 0;
+    return rink_pixel(vram, x, ((row - strip * 56) % ROWS + ROWS) % ROWS + TOP);
 }
+int nhl94_crowd_pixel(const GVDP *v, int depth, int row) { return crowd(v->vram, depth, row); }
+
+/* The rink's own colours, for showing its art on screens with a different palette. */
+static int rink_colour(int index) { return r16(RINK + r32(RINK) + (uint32_t)(index & 31) * 2); }
+int nhl94_crowd_colour(int depth, int row) { return rink_colour(crowd(NULL, depth, row)); }
+int nhl94_steps_colour(int depth, int row) { return rink_colour(rink_pixel(NULL, 43 - depth % 8, 500 + (row & 31))); }
