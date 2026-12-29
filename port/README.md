@@ -38,10 +38,14 @@ Press `` ` ``, or hold Back and press Y. Settings are saved in `nhl94_dev.ini`, 
 - `game/nhl94_actors.c` copies the game's memory at the moment the game builds its sprite list, then works out which hardware sprites each player should have made. If they are all on screen, that player can be redrawn in place with a smoother picture. Players the game left out for being too far to the side are drawn from the ROM's art. Anything that doesn't match exactly is left alone.
 - `game/nhl94_tween.c` makes the in-between drawings while you play. It is a C version of `../nhl94/tween.py` and `stick.py`; see `../docs/animation.md`.
 
+## How the conversion finds code
+
+The converter follows the game's code from its start, and needs help with functions that are only reached through data. The `.discovery.toml` files in `game/` list those. They are generated from the ROM by `inline_args.py`, `pointer_tables.py` and `indirect_targets.py` in `tools/`. If the log ever says `interior-label miss`, a function is missing from these lists.
+
 ## Known limits
 
 - A new movement shows its original drawings for the first few hundredths of a second, until the in-betweens are made.
-- Menus and the pause screen stay 4:3, in the middle.
+- Menus, the pause screen and instant replay stay 4:3, in the middle.
 - Not tested yet: a full game, shootouts, season and playoff modes, battery saves, more than one player.
 - Set `NHL94_RENDER_TEST=1` with widescreen off to compare the drawing with the console's own picture.
 
