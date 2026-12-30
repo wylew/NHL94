@@ -15,13 +15,13 @@
         </activity>
         <activity android:name=".LauncherActivity" android:exported="false"
             android:screenOrientation="sensorLandscape" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale" />
-        <!-- Its own process, so every game starts fresh and a crash comes back to the launcher. -->
-        <activity android:name=".GameActivity" android:exported="false" android:process=":game" android:screenOrientation="sensorLandscape"
+        <!-- singleTop: two quick presses must not start two games, SDL can only have one. Its own process, so every game starts fresh and a crash comes back to the launcher. -->
+        <activity android:name=".GameActivity" android:exported="false" android:process=":game" android:launchMode="singleTop" android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale" />
-        <!-- The same, on a phone held upright. Not "portrait": see LauncherActivity. -->
-        <activity android:name=".UprightGameActivity" android:exported="false" android:process=":game" android:screenOrientation="userPortrait"
+        <!-- The same, on a phone held upright. -->
+        <activity android:name=".UprightGameActivity" android:exported="false" android:process=":game" android:launchMode="singleTop" android:screenOrientation="behind"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale" />
-        <activity android:name=".KeyboardCheckActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+        <activity android:name=".KeyboardCheckActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
     </application>
 </manifest>

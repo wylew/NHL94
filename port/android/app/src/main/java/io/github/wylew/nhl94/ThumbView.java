@@ -36,6 +36,7 @@ class ThumbView extends View implements Choreographer.FrameCallback {
     private final RectF[] bar; private final int[] barButtons; private final String[] barNames;
     private float top;                                  // where the thumb's space starts, under the bar
     private int thumbPointer = -1, screenHeld, keysHeld, sent, letters;     // letters: how many keys that shoot are down
+    private int quick; private long quickUntil;         // the game looks once a frame, so a very quick press has to last a few
     private boolean playing, byKeyboard, running;
 
     ThumbView(Context context, boolean two, boolean launcher, Scene scene) {
@@ -47,7 +48,7 @@ class ThumbView extends View implements Choreographer.FrameCallback {
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); running = true; Choreographer.getInstance().postFrameCallback(this); }
     @Override protected void onDetachedFromWindow() { running = false; letGo(); super.onDetachedFromWindow(); }
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if (!focused) letGo(); }
-    private void letGo() { thumb.cancel(); thumb.key(false, 0); thumbPointer = -1; screenHeld = keysHeld = letters = 0; send(0); }
+    private void letGo() { thumb.cancel(); thumb.key(false, 0); thumbPointer = -1; screenHeld = keysHeld = letters = quick = 0; send(0); }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
@@ -63,10 +64,11 @@ class ThumbView extends View implements Choreographer.FrameCallback {
         boolean now = scene.playing();
         if (now != playing) { playing = now; thumb.setMenu(!now); invalidate(); }
         long t = SystemClock.uptimeMillis();
-        send(thumb.held(t) | screenHeld | keysHeld);
+        send(thumb.held(t) | screenHeld | keysHeld | (t < quickUntil ? quick : 0));
         if (thumb.touching() || t - thumb.didAt < 1200) invalidate();
         Choreographer.getInstance().postFrameCallback(this);
     }
+    private void atLeast(int buttons) { long t = SystemClock.uptimeMillis(); quick = buttons | (t < quickUntil ? quick : 0); quickUntil = t + 60; }
     private void send(int now) {
         int changed = now ^ sent; sent = now; if (changed == 0) return;
         for (int i = 0; i < KEYS.length; i++) if ((changed >> i & 1) != 0) { if ((now >> i & 1) != 0) SDLActivity.onNativeKeyDown(KEYS[i]); else SDLActivity.onNativeKeyUp(KEYS[i]); }
@@ -87,6 +89,7 @@ class ThumbView extends View implements Choreographer.FrameCallback {
         if (action == MotionEvent.ACTION_CANCEL) { thumb.cancel(); thumbPointer = -1; screenHeld = 0; return true; }
         boolean lifting = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP, landing = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
         if (landing && thumbPointer < 0 && e.getY(index) >= top && zone(e.getX(index), e.getY(index)) == 0) { thumbPointer = e.getPointerId(index); thumb.down(e.getX(index), e.getY(index), t); }
+        else if (landing) atLeast(zone(e.getX(index), e.getY(index)));
         int held = 0;
         for (int i = 0; i < e.getPointerCount(); i++) {
             if (e.getPointerId(i) == thumbPointer) {
@@ -124,7 +127,7 @@ class ThumbView extends View implements Choreographer.FrameCallback {
         int button = code == KeyEvent.KEYCODE_SPACE ? Thumb.B : code == KeyEvent.KEYCODE_ENTER ? Thumb.START : 0;
         if (button == 0 && !e.isPrintingKey() && code != KeyEvent.KEYCODE_DEL) return false;
         if (e.getRepeatCount() > 0) return true;
-        if (button != 0) { keysHeld = down ? keysHeld | button : keysHeld & ~button; if (thumb.touching()) thumb.notATap(); return true; }
+        if (button != 0) { keysHeld = down ? keysHeld | button : keysHeld & ~button; if (down) atLeast(button); if (thumb.touching()) thumb.notATap(); return true; }
         letters = Math.max(0, letters + (down ? 1 : -1)); thumb.key(letters > 0, e.getEventTime());
         return true;
     }

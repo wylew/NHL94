@@ -5,6 +5,8 @@ APP=io.github.wylew.nhl94
 FILES=/sdcard/Android/data/$APP/files
 mkdir -p shots
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
+problems=0
+opened() { adb shell pidof $APP:game || { echo "PROBLEM: the game isn't open at $1"; problems=1; }; }
 key() { adb shell input keyevent "$1"; sleep 0.7; }
 size=$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+'); H=${size%x*}; W=${size#*x}      # landscape
 # The launcher is 384x216, centred. tap x y taps there.
@@ -37,7 +39,7 @@ owner=$(adb shell stat -c %u /data/data/$APP); adb shell chown -R "$owner" $FILE
 adb shell am start -W -n $APP/.StartActivity; sleep 5; shot 5-ready
 tap 192 142; tap 300 53; shot 6-settings
 tap 64 14; tap 192 155; shot 7-help
-tap 64 14; tap 192 103; sleep 8; shot 8-game; sleep 1; shot 9-game-later
+tap 64 14; tap 192 103; sleep 8; opened 8; shot 8-game; sleep 1; shot 9-game-later
 # The on-screen buttons, placed the way TouchControls.java does. hold x y ms, in its units from the left (or right, when negative) and bottom.
 D=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
 hold() { read -r X Y <<<"$(python3 -c "
@@ -49,10 +51,9 @@ key KEYCODE_BACK; shot 13-back-closes-menu
 key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1; sleep 4; shot 14-back-in-the-game-after-home
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | grep $APP
 key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
-problems=0
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
-tap 192 103; sleep 6; shot 16-second-start
+tap 192 103; sleep 6; opened 16; shot 16-second-start
 
 # One thumb: the phone upright, the picture at the top, and the thumb's space under it. Places are pixels of a 1080 wide screen.
 upright() { shot "$1"; read -r w h <<<"$(python3 -c "
@@ -62,7 +63,7 @@ slide() { adb shell input ${5:-touchscreen} swipe 540 "$1" 540 "$2" "$3"; sleep 
 key KEYCODE_BACK; sleep 1; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4
 tap 192 142; tap 300 138; sleep 2; upright 17-one-thumb-chosen
 press 150 675; slide 1800 1400 400 1; upright 18-launcher-by-thumb
-press 540 1700; sleep 8; upright 19-game-upright
+press 540 1700; sleep 8; opened 19; upright 19-game-upright
 press 150 875; upright 20-menu-upright
 slide 1500 1780 400 1; shot 21-two-steps-down
 slide 500 780 400 1 touchpad; shot 22-two-more-from-a-touchpad
@@ -74,7 +75,7 @@ slide 500 780 300 1 touchpad; key KEYCODE_G; key KEYCODE_SPACE; shot 25-keyboard
 # A nearly square screen, like a phone with a keyboard under it, starts out this way by itself.
 adb shell am force-stop $APP; adb shell rm -rf /data/data/$APP/shared_prefs; adb shell wm size 1080x1200; adb shell wm density 400; sleep 3
 adb shell am start -W -n $APP/.StartActivity; sleep 6; upright 26-square-launcher
-slide 1100 1000 200 1; press 540 1050; sleep 8; upright 27-square-game
+slide 1100 1000 200 1; press 540 1050; sleep 8; opened 27; upright 27-square-game
 adb shell wm size reset; adb shell wm density reset; sleep 2
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
