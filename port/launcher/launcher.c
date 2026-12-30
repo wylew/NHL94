@@ -683,7 +683,7 @@ static void draw_home(void)
         static const char *const NEED[] = { "Add your own ROM file to play it.", "Your ROM is here. Building it takes about 2 minutes.", "An update is ready to build.", NULL };
         centred(84, 216, 52, GAMES[g].detail, WHITE); centred(84, 216, 62, GAMES[g].more, SOFT);
         if (NEED[s_state[g]]) wrapped(90, 72, 204, NEED[s_state[g]], GOLD, 1);
-        else if (PHONE) wrapped(90, 74, 204, s_upright ? "MENU under the picture opens settings" : "Select opens settings while you play", CYAN, 1);
+        else if (PHONE) wrapped(90, 74, 204, s_upright ? "MENU below opens settings" : "Select opens settings while you play", CYAN, 1);
         else { snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key"); centred(84, 216, 76, t, CYAN); }
     } else {
         static const char *const ABOUT[] = { "Add a game from your own ROM file.", "Widescreen, animation, sound and more. Changes nothing about how the game plays.", "Buttons, saving, and good things to know.", "See you next period." };
