@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include "nhl94_font.h"
 
@@ -39,8 +40,8 @@ static void java(const char *method, const char *text) { fprintf(stderr, "java: 
 static const char *s_player;                 /* the AppImage's player */
 #define READY_MADE (PHONE || s_player)      /* nothing to build */
 
-#define W 640
-#define H 360
+#define W 384       /* 5 times this is 1080p */
+#define H 216
 #define PATH 4096       /* realpath needs this much */
 #define LEN(a) ((int)(sizeof(a) / sizeof *(a)))
 
@@ -56,82 +57,202 @@ static int s_state[GAMES_N];
 
 /* ---- colours ---- */
 typedef SDL_Color C;
-static const C NIGHT = { 13, 18, 34, 255 }, PANEL = { 24, 33, 58, 255 }, LINE = { 52, 68, 108, 255 }, HOT = { 38, 56, 100, 255 },
-    WHITE = { 240, 246, 255, 255 }, SOFT = { 160, 178, 210, 255 }, DIM = { 104, 120, 154, 255 }, ICE = { 168, 224, 246, 255 },
-    RED = { 226, 62, 66, 255 }, BLUE = { 66, 126, 232, 255 }, GREEN = { 86, 208, 124, 255 }, GOLD = { 248, 196, 72, 255 }, INK = { 30, 48, 84, 255 };
+static const C BLACK = { 0, 0, 0, 255 }, WHITE = { 255, 255, 255, 255 }, SOFT = { 198, 204, 214, 255 }, DIM = { 116, 116, 124, 255 },
+    RED = { 238, 72, 64, 255 }, GREEN = { 96, 224, 112, 255 }, GOLD = { 252, 212, 64, 255 }, CYAN = { 128, 232, 248, 255 }, INK = { 20, 44, 92, 255 },
+    PALE = { 212, 212, 212, 255 }, GRAY = { 156, 156, 156, 255 }, DARK = { 92, 92, 92, 255 }, COAL = { 44, 44, 48, 255 };
 
 static SDL_Window *s_window;
 static SDL_Renderer *s_draw;
-static SDL_Texture *s_font;
+static SDL_Texture *s_font, *s_small, *s_scene[4], *s_screen, *s_large; static int s_large_k;
 static char s_home[PATH], s_note[200];
 static C s_note_colour;
 
 /* ---- drawing ---- */
 static void box(int x, int y, int w, int h, C c) { SDL_SetRenderDrawColor(s_draw, c.r, c.g, c.b, c.a); SDL_RenderFillRect(s_draw, &(SDL_Rect){ x, y, w, h }); }
-static void frame(int x, int y, int w, int h, C c) { box(x, y, w, 1, c); box(x, y + h - 1, w, 1, c); box(x, y, 1, h, c); box(x + w - 1, y, 1, h, c); }
+/* The game's gray metal frames: lit from the top left, 4 thick, around the given inside. */
+static void metal(int x, int y, int w, int h)
+{
+    box(x - 4, y - 4, w + 8, h + 8, BLACK); box(x - 3, y - 3, w + 6, h + 6, DARK); box(x - 3, y - 3, w + 5, h + 5, PALE);
+    box(x - 2, y - 2, w + 4, h + 4, GRAY); box(x - 1, y - 1, w + 2, h + 2, PALE); box(x - 1, y - 1, w + 1, h + 1, DARK); box(x, y, w, h, BLACK);
+}
+/* The gray frame around the current choice. */
+static void cursor(int x, int y, int w, int h)
+{
+    const C c[3] = { PALE, GRAY, DARK };
+    for (int i = 0; i < 3; i++) { box(x + i, y + i, w - i * 2, 1, c[i]); box(x + i, y + i, 1, h - i * 2, c[i]); box(x + i, y + h - 1 - i, w - i * 2, 1, c[2 - i]); box(x + w - 1 - i, y + i, 1, h - i * 2, c[2 - i]); }
+}
 
-/* Small letters, as columns with the top pixel in bit 0. The game's own font only has capitals. */
+/* Small letters, as columns with the top pixel in bit 0. The settings menu's font only has capitals. */
 static const uint8_t SMALL[26][5] = {
     {0x20,0x54,0x54,0x54,0x78},{0x7F,0x48,0x44,0x44,0x38},{0x38,0x44,0x44,0x44,0x28},{0x38,0x44,0x44,0x48,0x7F},{0x38,0x54,0x54,0x54,0x18},
     {0x08,0x7E,0x09,0x01,0x02},{0x18,0xA4,0xA4,0xA4,0x7C},{0x7F,0x08,0x04,0x04,0x78},{0x00,0x44,0x7D,0x40,0x00},{0x40,0x80,0x84,0x7D,0x00},
     {0x7F,0x10,0x28,0x44,0x00},{0x00,0x41,0x7F,0x40,0x00},{0x7C,0x04,0x18,0x04,0x78},{0x7C,0x08,0x04,0x04,0x78},{0x38,0x44,0x44,0x44,0x38},
     {0xFC,0x24,0x24,0x24,0x18},{0x18,0x24,0x24,0x24,0xFC},{0x7C,0x08,0x04,0x04,0x08},{0x48,0x54,0x54,0x54,0x24},{0x04,0x3F,0x44,0x40,0x20},
     {0x3C,0x40,0x40,0x20,0x7C},{0x1C,0x20,0x40,0x20,0x1C},{0x3C,0x40,0x30,0x40,0x3C},{0x44,0x28,0x10,0x28,0x44},{0x1C,0xA0,0xA0,0xA0,0x7C},{0x44,0x64,0x54,0x4C,0x44} };
+static int bits(unsigned v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
 
+/* Two sizes from the same letters: thin ones 6 apart, and wide ones 8 apart with thick stems, like the game's menus. */
 static void make_font(void)
 {
-    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 95 * 6, 9, 32, SDL_PIXELFORMAT_ARGB8888);
-    SDL_FillRect(s, NULL, 0);
-    for (int ch = 32; ch < 127; ch++) for (int y = 0; y < 8; y++) for (int x = 0; x < 5; x++) {
-        int on = ch >= 'a' && ch <= 'z' ? SMALL[ch - 'a'][x] >> y & 1 : y < 7 && (NHL94_FONT[ch - 32][y] >> (7 - x) & 1);
-        if (on) ((uint32_t *)((uint8_t *)s->pixels + y * s->pitch))[(ch - 32) * 6 + x] = 0xFFFFFFFFu;
+    static const uint8_t FROM[7] = { 0, 0, 1, 2, 3, 4, 4 };
+    for (int wide = 0; wide < 2; wide++) {
+        int step = wide ? 8 : 6; SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 95 * step, 9, 32, SDL_PIXELFORMAT_ARGB8888);
+        SDL_FillRect(s, NULL, 0);
+        for (int ch = 32; ch < 127; ch++) {
+            uint8_t in[5] = { 0 }, out[8] = { 0 };
+            for (int x = 0; x < 5; x++) {
+                if (ch >= 'a' && ch <= 'z') in[x] = SMALL[ch - 'a'][x];
+                else for (int y = 0; y < 7; y++) in[x] |= (uint8_t)((NHL94_FONT[ch - 32][y] >> (7 - x) & 1) << y);
+            }
+            if (!wide) memcpy(out, in, 5);
+            else { for (int x = 0; x < 7; x++) out[x] = in[FROM[x]]; if (bits(in[2]) >= 5 && bits(in[0]) < 5) out[4] |= in[2]; }
+            for (int y = 0; y < 8; y++) for (int x = 0; x < step; x++) if (out[x] >> y & 1) ((uint32_t *)((uint8_t *)s->pixels + y * s->pitch))[(ch - 32) * step + x] = 0xFFFFFFFFu;
+        }
+        SDL_Texture **t = wide ? &s_font : &s_small;
+        if (*t) SDL_DestroyTexture(*t);
+        *t = SDL_CreateTextureFromSurface(s_draw, s); SDL_FreeSurface(s); SDL_SetTextureBlendMode(*t, SDL_BLENDMODE_BLEND);
     }
-    s_font = SDL_CreateTextureFromSurface(s_draw, s); SDL_FreeSurface(s);
-    SDL_SetTextureBlendMode(s_font, SDL_BLENDMODE_BLEND);
 }
-static int width(const char *s, int size) { return (int)strlen(s) * 6 * size; }
-static void text(int x, int y, const char *s, C c, int size)
+static void letters(SDL_Texture *font, int step, int x, int y, const char *s, C c)
 {
-    SDL_SetTextureColorMod(s_font, c.r, c.g, c.b);
-    for (; *s; s++, x += 6 * size) {
-        int ch = (unsigned char)*s; if (ch < 32 || ch > 126) ch = '?';
-        SDL_RenderCopy(s_draw, s_font, &(SDL_Rect){ (ch - 32) * 6, 0, 6, 9 }, &(SDL_Rect){ x, y, 6 * size, 9 * size });
-    }
+    SDL_SetTextureColorMod(font, c.r, c.g, c.b);
+    for (; *s; s++, x += step) { int ch = (unsigned char)*s; if (ch < 32 || ch > 126) ch = '?'; SDL_RenderCopy(s_draw, font, &(SDL_Rect){ (ch - 32) * step, 0, step, 9 }, &(SDL_Rect){ x, y, step, 9 }); }
 }
-static void centred(int x, int w, int y, const char *s, C c, int size) { text(x + (w - width(s, size)) / 2, y, s, c, size); }
+static int width(const char *s) { return (int)strlen(s) * 6; }
+static int wide(const char *s) { return (int)strlen(s) * 8 - 1; }
+static void text(int x, int y, const char *s, C c) { letters(s_small, 6, x, y, s, c); }
+static void big(int x, int y, const char *s, C c) { letters(s_font, 8, x + 1, y + 1, s, BLACK); letters(s_font, 8, x, y, s, c); }
+static void centred(int x, int w, int y, const char *s, C c) { text(x + (w - width(s)) / 2, y, s, c); }
+static void big_centred(int x, int w, int y, const char *s, C c) { big(x + (w - wide(s)) / 2, y, s, c); }
 /* Shortens the front of long text, because the end of a file name matters most. */
-static void fitted(int x, int y, const char *s, C c, int room)
+static const char *fitted(const char *s, int most)
 {
-    char t[PATH]; int n = (int)strlen(s), most = room / 6;
-    if (n <= most) text(x, y, s, c, 1);
-    else { snprintf(t, sizeof t, "...%s", s + n - most + 3); text(x, y, t, c, 1); }
+    static char t[64]; int n = (int)strlen(s);
+    if (n <= most) return s;
+    snprintf(t, sizeof t, "...%s", s + n - most + 3); return t;
 }
-static int wrapped(int x, int y, int w, const char *s, C c)
+static int wrapped(int x, int y, int w, const char *s, C c, int middle)
 {
     char line[128]; int most = w / 6;
     while (*s) {
         int n = (int)strlen(s), take = n;
         if (n > most) { take = most; while (take > 0 && s[take] != ' ') take--; if (!take) take = most; }
-        const char *nl = memchr(s, '\n', (size_t)take); if (nl) take = (int)(nl - s);
-        snprintf(line, sizeof line, "%.*s", take, s); text(x, y, line, c, 1); y += 12;
-        s += take; while (*s == ' ' || *s == '\n') { s++; if (s[-1] == '\n') break; }
+        snprintf(line, sizeof line, "%.*s", take, s); text(middle ? x + (w - width(line)) / 2 : x, y, line, c); y += 10;
+        s += take; while (*s == ' ') s++;
     }
     return y;
 }
 
-/* ---- things that can be picked, on whatever page is showing ---- */
-typedef struct { int x, y, w, h, id; } Spot;
-static Spot s_spots[64]; static int s_spots_n, s_focus;
-static int s_mouse_x, s_mouse_y;
-static int spot(int x, int y, int w, int h, int id) { if (s_spots_n < 64) s_spots[s_spots_n++] = (Spot){ x, y, w, h, id }; return s_focus == id; }
-static void button(int x, int y, int w, const char *label, C c, int id)
+/* ---- the scenery: an arena, a rink from above, and a blue pattern. All drawn here, so nothing comes from the game. ---- */
+static uint32_t s_paint[H][W];
+static void dot(int x, int y, uint32_t c) { if (x >= 0 && x < W && y >= 0 && y < H) s_paint[y][x] = c; }
+static void slab(int x, int y, int w, int h, uint32_t c) { for (int v = y; v < y + h; v++) for (int u = x; u < x + w; u++) dot(u, v, c); }
+static uint32_t s_dice;
+static int roll(int n) { s_dice = s_dice * 1103515245u + 12345u; return (int)((s_dice >> 16) % (unsigned)n); }
+static void fan(int x, int y)
 {
-    int on = spot(x, y, w, 22, id);
-    box(x, y, w, 22, on ? c : PANEL); frame(x, y, w, 22, c);
-    centred(x, w, y + 7, label, on ? NIGHT : c, 1);
+    static const uint32_t COAT[] = { 0xD8402C, 0x2C48C8, 0xE8C038, 0xE8E8E8, 0x707078, 0x2C48C8, 0xD8402C, 0x38905C }, HAIR[] = { 0x402010, 0x181818, 0xB07820, 0x803810 }, SKIN[] = { 0xF0B080, 0xC88858, 0x885030 };
+    uint32_t coat = COAT[roll(8)], skin = SKIN[roll(3)], hair = HAIR[roll(4)];
+    slab(x + 2, y, 4, 2, hair); slab(x + 2, y + 2, 4, 2, skin); dot(x + 1, y + 1, hair);
+    slab(x + 1, y + 4, 6, 4, coat); dot(x + 3, y + 4, skin); slab(x, y + 5, 1, 3, coat); slab(x + 7, y + 5, 1, 3, coat); slab(x + 1, y + 7, 6, 1, (coat >> 1) & 0x7F7F7F);
+    if (roll(5) == 0) { slab(x, y + 1, 1, 4, coat); dot(x, y, skin); }       /* waving */
+}
+static void crowd(int x, int y, int w, int rows)
+{
+    slab(x, y, w, rows * 8, 0x141418);
+    for (int r = 0; r < rows; r++) for (int u = x - (r & 1) * 4; u < x + w; u += 8) {
+        if (roll(8)) { int left = u < x, right = u + 8 > x + w; if (!left && !right) fan(u, y + r * 8); }
+        else if (u >= x && u + 8 <= x + w) slab(u + 1, y + r * 8 + 3, 6, 4, 0x3C3C48);
+    }
+}
+static void ice(int x, int y, int w, int h, uint32_t c, uint32_t scuff)
+{
+    slab(x, y, w, h, c);
+    for (int i = 0; i < w * h / 260; i++) { int u = x + roll(w), v = y + roll(h), n = 3 + roll(6); for (int k = 0; k < n; k++) if (u + k < x + w && v - k / 2 >= y) dot(u + k, v - k / 2, scuff); }
+}
+static void paint_arena(void)
+{
+    s_dice = 94; slab(0, 0, W, H, 0x101014);
+    slab(0, 0, W, 26, 0x26262C);                    /* the roof, its beams and lamps */
+    for (int x = 0; x < W; x++) { int k = abs(x % 48 - 24); for (int t = 0; t < 3; t++) dot(x, 4 + k * 2 / 3 + t, t ? 0x54545C : 0x84848C); }
+    slab(0, 2, W, 3, 0x74747C); slab(0, 5, W, 1, 0x3C3C44); slab(0, 24, W, 2, 0x4C4C54);
+    for (int x = 24; x < W; x += 48) { slab(x - 5, 22, 10, 3, 0xA8A8B0); slab(x - 4, 25, 8, 2, 0xFFF8D8); }
+    slab(0, 34, W, 8, 0x34343C);
+    for (int x = 0; x < W; x++) if ((x * 7 + x / 5) % 11 < 5) slab(x, 36 + x % 3, 1, 2, 0x4C4C58);
+    crowd(0, 44, W, 15);
+    for (int y = 44; y < 161; y++) for (int x = 0; x < W; x++) { uint32_t c = s_paint[y][x]; s_paint[y][x] = (c >> 1 & 0x7F7F7F) + (c >> 3 & 0x1F1F1F); }       /* house lights down */
+    slab(0, 161, W, 2, 0x9098A8);                   /* glass, boards and the yellow kickplate */
+    for (int y = 163; y < 172; y++) for (int x = 0; x < W; x++) if ((x + y) & 1) s_paint[y][x] = 0x586878;
+    for (int x = 16; x < W; x += 44) slab(x, 160, 2, 24, 0x384050);
+    slab(0, 172, W, 12, 0xD8D8DC); slab(0, 172, W, 1, 0xF8F8F8); slab(0, 181, W, 1, 0xA0A0A8); slab(0, 182, W, 3, 0xE8B828); slab(0, 184, W, 1, 0x987010);
+    for (int x = 16; x < W; x += 44) slab(x, 173, 1, 9, 0x909098);
+    ice(0, 185, W, H - 185, 0xA0ECF8, 0xD8FCFF); slab(0, 185, W, 1, 0x70B8CC);
+    for (int y = 185; y < H; y++) { int d = (y - 185) / 5; if (y < 199) { slab(84 - d, y, 3, 1, 0x4878D8); slab(W - 87 + d, y, 3, 1, 0x4878D8); } if (y / 3 % 2 && y < 199) slab(W / 2 - 1, y, 3, 1, 0xE04848); }
+}
+static void paint_rink(void)
+{
+    s_dice = 26; ice(0, 0, W, H, 0x90CCF4, 0xC4E8FF);
+    for (int x = 0; x < W; x++) if (x / 5 % 2) slab(x, 30, 1, 3, 0xE05860);
+    for (int a = 0; a < 720; a++) {                 /* the center circle */
+        float t = (float)a * 3.14159f / 360; int dx = (int)(SDL_cosf(t) * 46), dy = (int)(SDL_sinf(t) * 34);
+        dot(W / 2 + dx, 31 + dy, 0x5878D8); dot(W / 2 + dx + 1, 31 + dy, 0x5878D8);
+    }
+    slab(0, 100, W, 4, 0x4878D8);
+    for (int side = 0; side < 2; side++) {
+        int x = side ? W - 24 : 0; crowd(x, 0, 24, 27);
+        int b = side ? W - 32 : 24; slab(b, 0, 8, H, 0xD8D8DC); slab(side ? b + 7 : b, 0, 1, H, 0x70707C); slab(side ? b : b + 6, 0, 2, H, 0xE8B828);
+        for (int y = 10; y < H; y += 36) slab(b, y, 8, 1, 0x909098);
+    }
+}
+static void paint_blue(void)
+{
+    slab(0, 0, W, H, 0x1420A8);
+    for (int r = 0; r < 8; r++) for (int c = -1; c < 9; c++) {      /* crossed sticks and pucks */
+        int x = c * 48 + (r & 1) * 24, y = r * 30; uint32_t k = 0x2438C8;
+        if ((r + c) & 1) { slab(x + 16, y + 11, 14, 5, k); slab(x + 14, y + 12, 18, 3, k); }
+        else { for (int i = 0; i < 18; i++) { slab(x + 13 + i, y + 3 + i, 2, 2, k); slab(x + 32 - i, y + 3 + i, 2, 2, k); } slab(x + 30, y + 20, 7, 2, k); slab(x + 10, y + 20, 7, 2, k); }
+    }
+}
+/* The rink again, dark enough to read on, for inside the panels. */
+static void paint_shade(void)
+{
+    paint_rink();
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) s_paint[y][x] = (x + y) & 1 ? 0x24406C : (s_paint[y][x] >> 1 & 0x7F7F7F) - 0x081008;
+}
+enum { ARENA, RINK, PATTERN, SHADE, SCENES };
+static void make_scenes(void)
+{
+    void (*const paint[SCENES])(void) = { paint_arena, paint_rink, paint_blue, paint_shade };
+    for (int i = 0; i < SCENES; i++) {
+        paint[i]();
+        if (s_scene[i]) SDL_DestroyTexture(s_scene[i]);
+        s_scene[i] = SDL_CreateTexture(s_draw, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STATIC, W, H); SDL_UpdateTexture(s_scene[i], NULL, s_paint, W * 4);
+    }
+    if (s_large) SDL_DestroyTexture(s_large);
+    s_large = NULL; if (s_screen) SDL_DestroyTexture(s_screen);
+    s_screen = SDL_CreateTexture(s_draw, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_TARGET, W, H);
+}
+static void scene(int which) { SDL_RenderCopy(s_draw, s_scene[which], NULL, NULL); }
+
+/* An ice resurfacer. x is its front, driving right. */
+static void resurfacer(int x, int y)
+{
+    const C blue = { 40, 84, 200, 255 }, deep = { 24, 48, 128, 255 };
+    int spin = x / 3 & 1;
+    box(x - 44, y + 17, 48, 1, (C){ 104, 180, 200, 255 });
+    box(x - 30, y + 3, 28, 10, WHITE); box(x - 30, y + 3, 28, 1, SOFT); box(x - 28, y + 6, 24, 3, blue); box(x - 2, y + 5, 2, 8, SOFT);   /* the snow tank */
+    box(x - 42, y + 9, 40, 6, blue); box(x - 42, y + 14, 40, 1, deep); box(x - 46, y + 12, 6, 5, DARK); box(x - 46, y + 16, 7, 1, BLACK);
+    box(x - 38, y + 1, 5, 8, RED); box(x - 37, y - 4, 4, 4, (C){ 240, 176, 128, 255 }); box(x - 38, y - 5, 5, 2, BLACK); box(x - 33, y + 3, 3, 1, RED); box(x - 31, y + 1, 1, 5, DARK);
+    for (int i = 0; i < 2; i++) { int u = x - 34 + i * 22; box(u, y + 12, 7, 5, BLACK); box(u + 1, y + 11, 5, 7, BLACK); box(u + 2, y + 13, 3, 3, GRAY); box(u + 2 + spin * 2, y + 13 + spin, 1, 1, WHITE); }
 }
 
-static void key_cap(int x, int y, const char *s) { int w = width(s, 1) + 9; box(x, y - 3, w, 14, LINE); box(x, y - 3, w, 12, HOT); frame(x, y - 3, w, 14, DIM); text(x + 5, y, s, WHITE, 1); }
+/* ---- things that can be clicked or tapped, on whatever page is showing ---- */
+typedef struct { int x, y, w, h, id; } Spot;
+static Spot s_spots[64]; static int s_spots_n;
+static int s_mouse_x, s_mouse_y;
+static void spot(int x, int y, int w, int h, int id) { if (s_spots_n < 64) s_spots[s_spots_n++] = (Spot){ x, y, w, h, id }; }
+
+static void key_cap(int x, int y, const char *s) { int w = width(s) + 7; box(x, y - 3, w, 13, BLACK); box(x + 1, y - 2, w - 2, 11, DARK); box(x + 1, y - 2, w - 2, 9, PALE); text(x + 4, y - 1, s, BLACK); }
 
 /* ---- button prompts: a controller's own symbols, or keys, for whichever was used last ---- */
 enum { XBOX, PLAYSTATION, NINTENDO };
@@ -165,23 +286,15 @@ static void find_pads(void)
     }
     if (!any && s_pad_on) use_keys();
 }
-/* What's printed on the button people call Select. */
-static const char *select_name(void)
-{
-    if (s_style == NINTENDO) return "the - button";
-    if (s_pad_type == SDL_CONTROLLER_TYPE_PS5) return "Create, on yours";
-    if (s_style == PLAYSTATION) return "Share, on yours";
-    return s_pad_type == SDL_CONTROLLER_TYPE_XBOX360 ? "Back, on yours" : "View, on newer Xbox pads";
-}
 static const char *shoulder(int b) { static const char *const N[3][2] = { { "LB", "RB" }, { "L1", "R1" }, { "L", "R" } }; return N[s_style][b == B_RB]; }
-static int symbol_width(int b) { return b == B_LB || b == B_RB ? width(shoulder(b), 1) + 9 : b == B_START ? width("Start", 1) + 9 : b == B_SELECT ? width("Select", 1) + 9 : 13; }
+static int symbol_width(int b) { return b == B_LB || b == B_RB ? width(shoulder(b)) + 7 : b == B_START ? width("Start") + 7 : b == B_SELECT ? width("Select") + 7 : 13; }
 static int symbol(int x, int y, int b)      /* y is the top of the text beside it */
 {
     if (b == B_LB || b == B_RB) key_cap(x, y, shoulder(b));
     else if (b == B_START) key_cap(x, y, "Start");
     else if (b == B_SELECT) key_cap(x, y, "Select");
     else if (b == B_DPAD) {
-        box(x + 4, y - 3, 5, 13, LINE); box(x, y + 1, 13, 5, LINE);
+        box(x + 4, y - 3, 5, 13, DARK); box(x, y + 1, 13, 5, DARK);
         box(x + 6, y - 1, 1, 2, WHITE); box(x + 6, y + 6, 1, 2, WHITE); box(x + 2, y + 3, 2, 1, WHITE); box(x + 9, y + 3, 2, 1, WHITE);
     } else {
         static const uint8_t SHAPE[4][7] = { { 0x41, 0x22, 0x14, 0x08, 0x14, 0x22, 0x41 }, { 0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C },
@@ -189,9 +302,9 @@ static int symbol(int x, int y, int b)      /* y is the top of the text beside i
         const C xbox[] = { GREEN, { 255, 104, 104, 255 }, { 110, 168, 255, 255 }, GOLD };
         const C shape[] = { { 140, 180, 255, 255 }, { 255, 116, 116, 255 }, { 246, 150, 214, 255 }, { 96, 220, 176, 255 } };
         static const int HALF[] = { 2, 4, 5, 5, 6, 6, 6, 6, 6, 5, 5, 4, 2 };
-        for (int k = 0; k < 13; k++) { box(x + 6 - HALF[k], y - 3 + k, HALF[k] * 2 + 1, 1, DIM); if (k && k < 12) box(x + 7 - HALF[k], y - 3 + k, HALF[k] * 2 - 1, 1, NIGHT); }
+        for (int k = 0; k < 13; k++) { box(x + 6 - HALF[k], y - 3 + k, HALF[k] * 2 + 1, 1, DIM); if (k && k < 12) box(x + 7 - HALF[k], y - 3 + k, HALF[k] * 2 - 1, 1, COAL); }
         if (s_style == PLAYSTATION) { for (int v = 0; v < 7; v++) for (int u = 0; u < 7; u++) if (SHAPE[b][v] >> (6 - u) & 1) box(x + 3 + u, y + v, 1, 1, shape[b]); }
-        else text(x + 4, y, (const char *[]){ "A", "B", "X", "Y" }[b], s_style == XBOX ? xbox[b] : WHITE, 1);
+        else text(x + 4, y, (const char *[]){ "A", "B", "X", "Y" }[b], s_style == XBOX ? xbox[b] : WHITE);
     }
     return symbol_width(b);
 }
@@ -204,9 +317,9 @@ static void prompts(int y, const Prompt *p, int n, C c)
         if (pass) x = (W - total + 18) / 2; else x = 0;
         for (int i = 0; i < n; i++) {
             if (!p[i].what || (!s_pad_on && !p[i].key)) continue;
-            int w = s_pad_on ? symbol_width(p[i].button) : width(p[i].key, 1) + 9;
-            if (pass) { if (s_pad_on) symbol(x, y, p[i].button); else key_cap(x, y, p[i].key); text(x + w + 5, y, p[i].what, c, 1); }
-            x += w + 5 + width(p[i].what, 1) + 18;
+            int w = s_pad_on ? symbol_width(p[i].button) : width(p[i].key) + 7;
+            if (pass) { if (s_pad_on) symbol(x, y, p[i].button); else key_cap(x, y, p[i].key); text(x + w + 5, y, p[i].what, c); }
+            x += w + 5 + width(p[i].what) + 18;
         }
         total = x;
     }
@@ -332,7 +445,7 @@ static const char *const VOLUMES[] = { "0%", "10%", "20%", "30%", "40%", "50%", 
 #define GAME_INI "nhl94_dev.ini"
 #define ENGINE_INI "settings.ini"
 static Setting s_set[] = {
-    { ENGINE_INI, "video", "fullscreen", "Fullscreen", 0, 2, ONOFF, "Start in fullscreen. F11 switches while you play." },
+    { ENGINE_INI, "video", "fullscreen", "Fullscreen", 0, 2, ONOFF, "Starts in fullscreen. F11 switches it any time." },
     { ENGINE_INI, "video", "window_scale", "Window size", 2, 6, SCALES, "How big the window starts, when it isn't fullscreen." },
     { ENGINE_INI, "audio", "volume", "Volume", 10, 11, VOLUMES, "Music, crowd and organ." },
     { GAME_INI, "", "Widescreen", "Widescreen", 1, 4, WIDE, "Shows more of the rink and stands. The game itself plays exactly the same." },
@@ -501,210 +614,223 @@ static void play(int g)
     } else note("", WHITE);
 }
 
-/* ---- pages ---- */
-enum { PLAY, ROMS, SETTINGS, HELP, PAGES };
-static const char *const PAGE_NAMES[PAGES] = { "Play", "ROM files", "Settings", "How to play" };
-enum { ID_TAB = 100, ID_PLAY = 200, ID_FILE = 300, ID_FOUND = 290, ID_BROWSE, ID_SET = 800, ID_STOP = 900, ID_OK, ID_MENU_ADD };
-static int s_page;
-#define ROWS_SHOWN 12
-
+/* ---- pages: a main menu on the scoreboard, and three screens behind it, all laid out like the game's own ---- */
+enum { HOME, ROMS, SETTINGS, HELP };
+enum { ID_BACK = 1, ID_PREV, ID_NEXT, ID_ROW = 1000 };
+enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main menu, after a row for each game */
 #define FIRST_SET (PHONE ? 2 : 0)       /* fullscreen and window size mean nothing on a phone */
-static void go(int page) { s_page = page; s_focus = page == PLAY ? ID_PLAY : page == ROMS ? (s_files_n ? ID_FILE : ID_BROWSE) : page == SETTINGS ? ID_SET + FIRST_SET : PHONE ? ID_TAB + HELP : ID_MENU_ADD; s_scroll = 0; }
+#define SET_ROWS (SETTINGS_N - FIRST_SET + !PHONE)                  /* with the applications menu at the end */
+#define HELP_PAGES 3
+static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026" };
+static int s_page, s_sel, s_help;
 
-static const char *const DO[] = { "Choose the ROM file", "Build and play (about 2 min)", "Update and play", "PLAY" };
-
-static void draw_play(void)
+static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
+static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 1 : lead() + s_files_n) : 1; }
+static int shown(void) { return s_page == SETTINGS && PHONE ? 9 : 8; }
+static void choose(int row)
 {
-    for (int g = 0; g < GAMES_N; g++) {
-        int x = 16 + g * 308, y = 56, w = 300, h = 158, on = s_touch || s_focus == ID_PLAY + g;
-        static const char *const STATE[] = { "No ROM yet", "ROM found, not built yet", "An update needs building", "Ready to play" };
-        const C light[] = { DIM, GOLD, GOLD, GREEN }; C c = light[s_state[g]];
-        box(x, y, w, h, PANEL); frame(x, y, w, h, on && !s_touch ? WHITE : LINE); box(x, y, w, 4, g ? RED : BLUE);
-        text(x + 12, y + 18, GAMES[g].name, WHITE, 2);
-        text(x + 12, y + 44, GAMES[g].detail, SOFT, 1); text(x + 12, y + 57, GAMES[g].more, SOFT, 1);
-        box(x + 12, y + 80, 7, 7, c); text(x + 25, y + 80, STATE[s_state[g]], c, 1);
-        spot(x, y, w, h, ID_PLAY + g);
-        box(x + 12, y + 106, w - 24, 38, on ? (s_state[g] == READY ? GREEN : s_state[g] ? GOLD : ICE) : HOT);
-        centred(x + 12, w - 24, y + (s_state[g] == READY ? 118 : 121), DO[s_state[g]], on ? NIGHT : SOFT, s_state[g] == READY ? 2 : 1);
+    int n = rows(), most = shown(); s_sel = row < 0 ? 0 : row >= n ? n - 1 : row;
+    if (s_sel < s_scroll) s_scroll = s_sel; if (s_sel >= s_scroll + most) s_scroll = s_sel - most + 1;
+}
+static void go(int page)
+{
+    static int home_sel; if (s_page == HOME) home_sel = s_sel;
+    s_page = page; s_scroll = s_help = 0; choose(page == HOME ? home_sel : page == ROMS && !PHONE && s_files_n ? lead() : 0);
+}
+
+static void sign(int x, int y, int w, const char *s, C back, C ink) { metal(x, y, w, 13); box(x, y, w, 13, back); big_centred(x, w, y + 3, s, ink); }
+static void arrow(int x, int y, int up) { for (int k = 0; k < 4; k++) box(x + (up ? 3 - k : k), y + k, (up ? k : 3 - k) * 2 + 1, 1, WHITE); }
+
+/* The scoreboard hangs from the roof. lit is the game being talked about, or -1 for both. */
+static void scoreboard(int lit, const char *clock)
+{
+    static const C SIDE[2] = { { 176, 32, 40, 255 }, { 32, 56, 176, 255 } };
+    for (int i = 0; i < 2; i++) { box(98 + i * 184, 0, 1, 9, GRAY); box(102 + i * 184, 0, 1, 9, DARK); }
+    metal(78, 14, 228, 74); box(78, 14, 228, 74, GRAY); box(78, 14, 228, 1, PALE);
+    for (int g = 0; g < 2; g++) {
+        static const char *const STATE[] = { "NO ROM", "BUILD", "UPDATE", "READY" }; const C light[] = { DIM, GOLD, GOLD, GREEN };
+        int x = g ? 208 : 84, on = lit < 0 || lit == g;
+        sign(x, 16, 92, SHORT[g], on ? SIDE[g] : COAL, on ? WHITE : GRAY);
+        box(x + 25, 33, 42, 11, BLACK); centred(x + 25, 42, 35, STATE[s_state[g]], light[s_state[g]]);
     }
-    int y = 226;
-    box(16, y, 608, 78, PANEL); frame(16, y, 608, 78, GOLD);
-    text(30, y + 12, "While you play, open the settings menu:", GOLD, 1);
-    if (PHONE) {
-        key_cap(30, y + 32, "Menu"); text(70, y + 32, "in the top left corner, or", WHITE, 1);
-        key_cap(246, y + 32, "Select"); { char t[80]; snprintf(t, sizeof t, "on a controller (%s)", select_name()); text(300, y + 32, t, WHITE, 1); }
-        text(30, y + 52, "The game freezes while it's open. You can change widescreen, animation and more there, and", SOFT, 1);
-        text(30, y + 65, "quit back to this screen. The buttons on the screen hide when you use a controller.", SOFT, 1);
-        return;
+    metal(170, 30, 44, 12); big_centred(170, 44, 32, clock, GOLD);
+    metal(84, 48, 216, 40);
+}
+
+/* A message in the middle of the scoreboard, whether it takes one line or four. */
+static void announce(const char *s, C c)
+{
+    int lines = 1, most = 204 / 6, n = 0;
+    for (const char *w = s; *w; ) { int k = (int)strcspn(w, " "); if (n && n + 1 + k > most) { lines++; n = k; } else n += (n > 0) + k; w += k; while (*w == ' ') w++; }
+    wrapped(90, 48 + (41 - lines * 10) / 2, 204, s, c, 1);
+}
+
+static void draw_home(void)
+{
+    static const char *const DO[] = { "Add", "Build", "Update", "Play" };
+    char t[96], clock[8]; time_t now = time(NULL); strftime(clock, sizeof clock, "%I:%M", localtime(&now)); int n = rows(), high = 66 / n, g = s_sel < GAMES_N && !s_touch ? s_sel : -1;
+    const char *hour = clock[0] == '0' ? clock + 1 : clock;
+    scene(ARENA);
+    { int along = (int)(SDL_GetTicks() / 30 % 1500); if (along < W + 60) resurfacer(along, 180); }
+    scoreboard(g, hour);
+    if (s_note[0]) announce(s_note, s_note_colour);
+    else if (g >= 0) {
+        static const char *const NEED[] = { "Add your own ROM file to play it.", "Your ROM is here. Building it takes about 2 minutes.", "An update is ready to build.", NULL };
+        centred(84, 216, 52, GAMES[g].detail, WHITE); centred(84, 216, 62, GAMES[g].more, SOFT);
+        if (NEED[s_state[g]]) wrapped(90, 72, 204, NEED[s_state[g]], GOLD, 1);
+        else if (PHONE) wrapped(90, 74, 204, "Select opens settings while you play", CYAN, 1);
+        else { snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key"); centred(84, 216, 76, t, CYAN); }
+    } else {
+        static const char *const ABOUT[] = { "Add a game from your own ROM file.", "Widescreen, animation, sound and more. Changes nothing about how the game plays.", "Buttons, saving, and good things to know.", "See you next period." };
+        announce(s_touch ? "Tap a game to play. While you play, MENU in the corner opens settings, and quits." : ABOUT[s_sel - GAMES_N], WHITE);
     }
-    key_cap(30, y + 32, "`"); text(56, y + 32, "the key above Tab", WHITE, 1);
-    text(176, y + 32, "or", DIM, 1);
-    key_cap(200, y + 32, "Select"); { char t[80]; snprintf(t, sizeof t, "on a controller (%s)", select_name()); text(254, y + 32, t, WHITE, 1); }
-    text(30, y + 52, "The game freezes while it's open, and changes show right away: widescreen, smoother", SOFT, 1);
-    text(30, y + 65, "animation, high refresh rates, HD rink and more. They're also on the Settings page here.", SOFT, 1);
+    metal(104, 97, 176, n * high); box(104, 97, 176, n * high, COAL);
+    for (int i = 0; i < n; i++) {
+        int y = 97 + i * high, on = i == s_sel && !s_touch;
+        if (i < GAMES_N) snprintf(t, sizeof t, "%s %s", DO[s_state[i]], SHORT[i]); else snprintf(t, sizeof t, "%s", (const char *[]){ "ROM Files", "Settings", "How to Play", "Quit" }[i - GAMES_N]);
+        if (on) box(108, y, 168, high, BLACK);
+        letters(s_font, 8, 104 + (176 - wide(t)) / 2, y + (high - 7) / 2, t, on || s_touch ? WHITE : GRAY); spot(104, y, 176, high, ID_ROW + i);
+    }
+}
+
+/* The setup screen's frame: a title, a panel over the ice with rows in it, and a line of help underneath. */
+static void setup(const char *title)
+{
+    scene(RINK); sign(132, 8, 120, title, (C){ 32, 56, 176, 255 }, WHITE);
+    if (!s_pad_on) { sign(44, 8, 40, "Back", COAL, WHITE); spot(36, 0, 58, 28, ID_BACK); }
+    metal(40, 33, 304, 122); SDL_RenderCopy(s_draw, s_scene[SHADE], &(SDL_Rect){ 40, 33, 304, 122 }, &(SDL_Rect){ 40, 33, 304, 122 });
+}
+static void help_line(const char *s, C c)
+{
+    metal(40, 165, 304, 22);
+    if (s_note[0]) { s = s_note; c = s_note_colour; }
+    wrapped(46, width(s) <= 292 ? 172 : 167, 292, s, c, 1);
+}
+static void more_arrows(int high) { if (s_scroll > 0) arrow(42, 35, 1); if (s_scroll + shown() < rows()) arrow(42, 33 + shown() * high - 7, 0); }
+
+static void draw_settings(void)
+{
+    int high = PHONE ? 13 : 15; setup("Settings");
+    for (int r = 0; r < shown() && r + s_scroll < rows(); r++) {
+        int row = r + s_scroll, y = 34 + r * high, i = row + FIRST_SET, on = row == s_sel;
+        big(54, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].label : "Applications menu", WHITE);
+        if (on) cursor(204, y, 136, high);
+        big(220, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].names[s_set[i].value] : "Add to it", on ? GOLD : WHITE);
+        if (i < SETTINGS_N && (on || s_touch)) { text(210, y + (high - 7) / 2, "<", WHITE); text(330, y + (high - 7) / 2, ">", WHITE); }
+        spot(40, y, 304, high, ID_ROW + row);
+    }
+    more_arrows(high);
+    help_line(s_sel + FIRST_SET < SETTINGS_N ? s_set[s_sel + FIRST_SET].help : "Puts NHL '94 with your other apps, so you don't have to look for this file.", WHITE);
 }
 
 static void draw_roms(void)
 {
-    text(16, 52, PHONE ? "Add the game from your own ROM file." : "Pick your ROM file. Green ones will work.", WHITE, 1);
-    text(16, 65, PHONE ? "The app comes without any games in it." : s_pad_on ? "Hold a direction to move through the list quickly." : "You can also drop a file onto this window.", DIM, 1);
-    int x = 16, y = 84;
-    box(x, y, 196, 160, PANEL); frame(x, y, 196, 160, LINE); text(x + 10, y + 10, "Supported ROMs", ICE, 1);
-    for (int g = 0; g < GAMES_N; g++) {
-        int yy = y + 30 + g * 64; C c = s_state[g] ? GREEN : DIM;
-        box(x + 10, yy + 1, 7, 7, c); text(x + 24, yy, GAMES[g].name, WHITE, 1);
-        text(x + 24, yy + 13, GAMES[g].detail, SOFT, 1);
-        text(x + 24, yy + 26, g ? "3 MB .bin file" : "1 MB .bin or .md file", DIM, 1);
-        text(x + 24, yy + 39, s_state[g] ? "You've added this one" : "Not added yet", c, 1);
-    }
+    setup("ROM Files");
     if (PHONE) {
-        x = 224; box(x, y, 400, 160, PANEL); frame(x, y, 400, 160, LINE); text(x + 14, y + 10, "Add a ROM", ICE, 1);
-        int yy = wrapped(x + 14, y + 30, 372, "Choose the .bin or .md file on this device. A .zip with the ROM inside works too.", WHITE);
-        yy = wrapped(x + 14, yy + 6, 372, "The app checks that it's one of the supported versions and keeps its own copy, so you can move or delete the file afterwards.", SOFT);
-        int on = s_touch || s_focus == ID_BROWSE; spot(x + 14, y + 112, 372, 36, ID_BROWSE);
-        box(x + 14, y + 112, 372, 36, on ? ICE : HOT); centred(x + 14, 372, y + 123, "Choose a file", on ? NIGHT : WHITE, 2);
-        return;
+        int y = wrapped(56, 42, 272, "Choose the .bin or .md file on this device. A .zip with the ROM inside works too. The app keeps its own copy, so you can move or delete the file afterwards.", WHITE, 0) + 5;
+        for (int g = 0; g < GAMES_N; g++) { big(56, y, GAMES[g].name, WHITE); text(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
+        metal(100, 122, 184, 24); box(100, 122, 184, 24, COAL); big_centred(100, 184, 130, "Choose a File", WHITE); if (!s_touch) cursor(100, 122, 184, 24);
+        spot(92, 114, 200, 40, ID_ROW); help_line("The app comes without any games in it.", WHITE); return;
     }
-    button(x, 254, 196, s_pad_on ? "  Look in the usual places" : "Look in the usual places", ICE, ID_FOUND);
-    button(x, 282, 196, "Browse folders", ICE, ID_BROWSE);
-    if (s_pad_on) { symbol(x + 6, 261, B_X); symbol(x + 6, 289, B_Y); }
-
-    x = 224; box(x, 84, 400, 220, PANEL); frame(x, 84, 400, 220, LINE);
-    if (s_browsing) fitted(x + 10, 92, s_folder, ICE, 380); else text(x + 10, 92, "Found on this computer", ICE, 1);
-    if (!s_files_n) wrapped(x + 10, 116, 370, "No hockey ROMs in Downloads, Documents, Desktop or Games. Use Browse folders to find yours, or drop the file onto this window.", SOFT);
-    if (s_focus >= ID_FILE && s_focus < ID_FILE + FILES) { int i = s_focus - ID_FILE; if (i < s_scroll) s_scroll = i; if (i >= s_scroll + ROWS_SHOWN) s_scroll = i - ROWS_SHOWN + 1; }
-    for (int r = 0; r < ROWS_SHOWN && r + s_scroll < s_files_n; r++) {
-        const File *f = &s_files[r + s_scroll]; int yy = 108 + r * 16, on = spot(x + 4, yy, 392, 16, ID_FILE + r + s_scroll);
-        static const char *const TAG[] = { "", "", "SUPPORTED", "NOT SUPPORTED YET", "UNZIP IT FIRST", "NOT A HOCKEY ROM" };
-        const C tag[] = { SOFT, SOFT, GREEN, GOLD, GOLD, DIM }; int tw = width(TAG[f->kind], 1);
-        if (on) box(x + 4, yy, 392, 16, HOT);
-        if (f->kind == ROM_GOOD) box(x + 4, yy, 3, 16, GREEN);
-        fitted(x + 12, yy + 4, f->label, f->kind == ROM_GOOD ? WHITE : f->kind <= DIR_IN ? ICE : f->kind == ROM_OTHER ? DIM : SOFT, 376 - tw);
-        text(x + 390 - tw, yy + 4, TAG[f->kind], tag[f->kind], 1);
+    for (int r = 0; r < shown() && r + s_scroll < rows(); r++) {
+        static const char *const TAG[] = { "", "", "Works", "Not yet", "Zip", "No" }; const C tag[] = { WHITE, WHITE, GREEN, GOLD, GOLD, SOFT };
+        int row = r + s_scroll, y = 34 + r * 15, i = row - lead(), on = row == s_sel;
+        if (i < 0) big(54, y + 4, s_browsing ? "Stop browsing" : row ? "Browse folders" : "Search this computer", CYAN);
+        else {
+            const File *f = &s_files[i];
+            big(54, y + 4, fitted(f->label, f->kind <= DIR_IN ? 34 : (268 - width(TAG[f->kind])) / 8), f->kind == ROM_GOOD || f->kind <= DIR_IN ? WHITE : SOFT);
+            letters(s_small, 6, 335 - width(TAG[f->kind]), y + 5, TAG[f->kind], BLACK); text(334 - width(TAG[f->kind]), y + 4, TAG[f->kind], tag[f->kind]);
+        }
+        if (on) cursor(48, y, 292, 15);
+        spot(40, y, 304, 15, ID_ROW + row);
     }
-    if (s_files_n > ROWS_SHOWN) { int hh = 192 * ROWS_SHOWN / s_files_n; if (hh < 8) hh = 8; box(x + 397, 108 + (192 - hh) * s_scroll / (s_files_n - ROWS_SHOWN), 2, hh, DIM); }
-}
-
-static void draw_settings(void)
-{
-    const int high = PHONE ? 22 : 18;
-    text(16, 52, s_touch ? "These apply to both games. Tap the arrows to change them." : s_pad_on ? "These apply to both games. Left and right change them." : "These apply to both games. Left and right change them, or click.", WHITE, 1);
-    for (int i = FIRST_SET; i < SETTINGS_N; i++) {
-        int y = 70 + (i - FIRST_SET) * high, on = spot(16, y, 608, high - 1, ID_SET + i); const Setting *s = &s_set[i];
-        box(16, y, 608, high - 1, on ? HOT : PANEL); y += (high - 18) / 2; text(28, y + 5, s->label, on ? WHITE : SOFT, 1);
-        text(390, y + 5, "<", on ? GOLD : DIM, 1); centred(396, 200, y + 5, s->names[s->value], on ? GOLD : WHITE, 1); text(600, y + 5, ">", on ? GOLD : DIM, 1);
-    }
-    int i = s_focus - ID_SET;
-    if (i >= 0 && i < SETTINGS_N) wrapped(28, 276, 584, s_set[i].help, ICE);
-    text(28, 296, PHONE ? "In the game: tap Menu, or press Select on a controller." : "In the game: press ` (above Tab), or Select on a controller.", GOLD, 1);
-}
-
-static void draw_phone_help(void)
-{
-    static const struct { const char *what; int button; const char *touch; } PAD[] = {
-        { "Skate", B_DPAD, "Left side" }, { "A", B_B, "A" }, { "B: pass, change player", B_A, "B" }, { "C: shoot, burst, check", B_X, "C" }, { "Pause, choose", B_START, "Start" } };
-    char t[128];
-    box(16, 52, 330, 126, PANEL); frame(16, 52, 330, 126, LINE);
-    text(28, 62, "Playing", ICE, 1); text(196, 62, "Controller", DIM, 1); text(276, 62, "Touch", DIM, 1);
-    for (int i = 0; i < LEN(PAD); i++) { int y = 82 + i * 18; text(28, y, PAD[i].what, WHITE, 1); symbol(196, y, PAD[i].button); text(276, y, PAD[i].touch, SOFT, 1); }
-    box(354, 52, 270, 126, PANEL); frame(354, 52, 270, 126, LINE); text(366, 62, "While you play", ICE, 1);
-    key_cap(366, 82, "Menu"); key_cap(366, 102, "Select"); text(424, 82, "Settings, and quitting.", GOLD, 1); text(424, 102, "The same, on a controller", GOLD, 1);
-    snprintf(t, sizeof t, "%s saves your place, %s goes back", shoulder(B_LB), shoulder(B_RB)); text(366, 126, t, SOFT, 1);
-    snprintf(t, sizeof t, "to it. Select and %s together", shoulder(B_RB)); text(366, 139, t, SOFT, 1); text(366, 152, "show all your saved places.", SOFT, 1);
-    box(16, 186, 608, 112, PANEL); frame(16, 186, 608, 112, LINE); text(28, 196, "Good to know", ICE, 1);
-    text(28, 213, "Changing settings never changes how the game plays. Rules, physics and AI are the original code.", SOFT, 1);
-    text(28, 227, "Uninstalling the app deletes its copies of your ROMs, and your saved games.", SOFT, 1);
-    text(28, 241, "This is a fan project. It has nothing to do with the NHL, EA or Sega.", SOFT, 1);
-    text(28, 262, "Runs on segagenesisrecomp by Matthew Stanley, free for noncommercial use only.", DIM, 1);
-    text(28, 276, "Source and licenses: github.com/wylew/NHL94", DIM, 1);
+    more_arrows(15);
+    int i = s_sel - lead(); char t[160]; C c = WHITE;
+    if (i < 0) snprintf(t, sizeof t, "%s", s_browsing ? "Goes back to the ROMs that were found." : s_sel ? "Look for the file yourself. You can also drop it on this window." : !s_files_n ? "No hockey ROMs in Downloads, Documents, Desktop or Games. Try browsing for yours." : "Looks in Downloads, Documents, Desktop and Games.");
+    else if (s_files[i].kind == ROM_GOOD) { snprintf(t, sizeof t, "This is %s. It works.", GAMES[s_files[i].game].name); c = GREEN; }
+    else if (s_files[i].kind == ROM_HOCKEY) snprintf(t, sizeof t, "A hockey ROM, but not a version that's supported yet.");
+    else if (s_files[i].kind == ROM_ZIP) snprintf(t, sizeof t, "Unzip it first, then pick the .bin or .md file inside.");
+    else if (s_files[i].kind == ROM_OTHER) snprintf(t, sizeof t, "This isn't one of the supported ROMs.");
+    else snprintf(t, sizeof t, "In %s", fitted(s_folder, 44));
+    help_line(t, c);
 }
 
 static void draw_help(void)
 {
-    if (PHONE) { draw_phone_help(); return; }
-    static const struct { const char *what; int button; const char *key; } PAD[] = {
-        { "Skate", B_DPAD, "Arrow keys" }, { "A", B_B, "Z" }, { "B: pass, change player", B_A, "X" }, { "C: shoot, burst, check", B_X, "C" }, { "Pause, choose", B_START, "Enter" } };
-    static const char *const KEYS[][2] = {
-        { "`", "Settings menu, freezes the game" }, { "F11", "Fullscreen on or off" }, { "Tab", "Hold to speed the game up" },
-        { "F8", "Rewind" }, { "F7", "Save states" }, { "Esc", "Back to this window" } };
-    box(16, 52, 330, 126, PANEL); frame(16, 52, 330, 126, LINE);
-    text(28, 62, "Playing", ICE, 1); text(196, 62, "Controller", DIM, 1); text(270, 62, "Keyboard", DIM, 1);
-    for (int i = 0; i < LEN(PAD); i++) { int y = 82 + i * 18; text(28, y, PAD[i].what, WHITE, 1); symbol(196, y, PAD[i].button); text(270, y, PAD[i].key, SOFT, 1); }
-    box(354, 52, 270, 126, PANEL); frame(354, 52, 270, 126, LINE); text(366, 62, "While you play", ICE, 1);
-    for (int i = 0; i < LEN(KEYS); i++) { int y = 80 + i * 16; key_cap(366, y, KEYS[i][0]); text(404, y, KEYS[i][1], i ? SOFT : GOLD, 1); }
-    box(16, 186, 608, 90, PANEL); frame(16, 186, 608, 90, LINE); text(28, 196, "Good to know", ICE, 1);
-    { char t[128]; snprintf(t, sizeof t, "Select or ` opens the menu, where you can also quit. %s saves your place, %s goes back to it.", shoulder(B_LB), shoulder(B_RB)); text(28, 213, t, SOFT, 1); }
-    text(28, 227, "Changing settings never changes how the game plays. Rules, physics and AI are the original code.", SOFT, 1);
-    if (s_player) {
-        text(28, 241, "ROMs, saves and settings are in the NHL94-files folder next to this app. Keep the two together.", SOFT, 1);
-        text(28, 255, "Runs on segagenesisrecomp by Matthew Stanley, free for noncommercial use only.", DIM, 1);
+    static const char *const TITLE[HELP_PAGES] = { "Controls", "While You Play", "Good to Know" }; char t[128];
+    scene(PATTERN); sign(120, 8, 144, "How to Play", (C){ 176, 32, 40, 255 }, WHITE);
+    if (!s_pad_on) { sign(44, 8, 40, "Back", COAL, WHITE); }
+    metal(36, 33, 312, 154); big_centred(36, 312, 39, TITLE[s_help], GOLD);
+    text(46, 40, "<", s_help ? WHITE : DARK); text(332, 40, ">", s_help < HELP_PAGES - 1 ? WHITE : DARK);
+    spot(36, 28, 156, 164, ID_PREV); spot(192, 28, 156, 164, ID_NEXT); if (!s_pad_on) spot(36, 0, 58, 27, ID_BACK);
+    if (s_help == 0) {
+        static const struct { const char *what; int button; const char *key, *touch; } PAD[] = { { "Skate", B_DPAD, "Arrow keys", "Left side" }, { "A button", B_B, "Z", "A" },
+            { "B: pass, switch player", B_A, "X", "B" }, { "C: shoot, burst, check", B_X, "C", "C" }, { "Pause and choose", B_START, "Enter", "Start" } };
+        text(226, 55, "Controller", CYAN); text(292, 55, PHONE ? "Touch" : "Keys", CYAN);
+        for (int i = 0; i < LEN(PAD); i++) { int y = 72 + i * 22; big(46, y, PAD[i].what, WHITE); symbol(240 - symbol_width(PAD[i].button) / 2 + 12, y, PAD[i].button); text(284, y, PHONE ? PAD[i].touch : PAD[i].key, WHITE); }
+    } else if (s_help == 1) {
+        static const char *const KEYS[][2] = { { "`", "Settings. Freezes the game" }, { "F11", "Fullscreen on or off" }, { "Tab", "Hold to speed the game up" }, { "Esc", "Back to this menu" } };
+        int y = 60; symbol(46, y, B_SELECT); big(104, y, PHONE ? "Settings, and quitting" : "Settings, and quitting", WHITE); y += 17;
+        symbol(46, y, B_LB); symbol(70, y, B_RB); big(104, y, "Save, and go back to it", WHITE); y += 17;
+        symbol(46, y, B_SELECT); symbol(92, y, B_RB); big(120, y, "All your saved places", WHITE); y += 20;
+        if (PHONE) { key_cap(46, y, "Menu"); big(104, y, "Same as Select, by touch", WHITE); wrapped(46, y + 20, 292, "The buttons on the screen hide when you use a controller, and come back when you touch the screen.", SOFT, 0); }
+        else for (int i = 0; i < LEN(KEYS); i++, y += 17) { key_cap(46, y, KEYS[i][0]); big(104, y, KEYS[i][1], WHITE); }
     } else {
-        text(28, 241, "ROMs, saves and settings stay in this folder, under data. Copy that folder to back them up.", SOFT, 1);
-        text(28, 255, "The finished games are made from your ROMs, so keep them to yourself.", SOFT, 1);
+        int y = wrapped(46, 58, 292, "Settings never change how the game plays. Rules, physics and AI are the original code.", WHITE, 0) + 6;
+        y = wrapped(46, y, 292, PHONE ? "Uninstalling the app deletes its copies of your ROMs, and your saved games." : s_player ? "ROMs, saves and settings are in the NHL94-files folder next to this app. Keep the two together." :
+            "ROMs, saves and settings are in this folder, under data. The finished games are made from your ROMs, so keep them to yourself.", WHITE, 0) + 6;
+        y = wrapped(46, y, 292, "This is a fan project. It has nothing to do with the NHL, EA or Sega.", WHITE, 0) + 6;
+        snprintf(t, sizeof t, "Runs on segagenesisrecomp by Matthew Stanley, free for noncommercial use only. Source and licenses: github.com/wylew/NHL94"); wrapped(46, y, 292, t, SOFT, 0);
     }
-    button(16, 284, 330, "Add the launcher to the applications menu", ICE, ID_MENU_ADD);
 }
 
 static void draw_build(void)
 {
-    char t[160]; int secs = (int)(SDL_GetTicks() - s_job_start) / 1000;
-    box(0, 0, W, H, (C){ 34, 46, 78, 255 });
-    box(70, 70, 500, 220, PANEL); frame(70, 70, 500, 220, s_failed ? RED : LINE);
+    char t[160], pct[8]; int secs = (int)(SDL_GetTicks() - s_job_start) / 1000;
+    scene(ARENA);
     if (s_failed) {
-        text(90, 88, "That didn't work", RED, 2);
-        text(90, 116, "The end of the log, which is saved in data/build.log:", SOFT, 1);
-        for (int i = 0; i < 6; i++) fitted(90, 136 + i * 13, s_tail[i], DIM, 460);
-        button(90, 254, 120, "OK", ICE, ID_OK); prompts(334, &(Prompt){ B_A, "Enter", "OK" }, 1, SOFT); return;
+        metal(24, 24, 336, 104); big_centred(24, 336, 30, "That didn't work", RED); centred(24, 336, 44, "The end of the log, saved in data/build.log:", SOFT);
+        for (int i = 0, y = 60; i < 6; i++) if (s_tail[i][0]) {
+            snprintf(t, sizeof t, "%s", fitted(s_tail[i], 53)); for (char *k = t; *k; k++) *k = *k == '[' ? '(' : *k == ']' ? ')' : *k;     /* the font has no square ones */
+            text(32, y, t, GRAY); y += 11;
+        }
+    } else {
+        resurfacer(54 + (int)((W - 70) * s_progress), 180);
+        snprintf(pct, sizeof pct, "%d%%", (int)(s_progress * 100)); scoreboard(s_job_game, pct);
+        snprintf(t, sizeof t, "Building %s", SHORT[s_job_game]); big_centred(84, 216, 52, t, WHITE);
+        wrapped(88, 63, 208, s_step, CYAN, 1);
+        snprintf(t, sizeof t, "%d:%02d", secs / 60, secs % 60); if (width(s_step) <= 208) centred(84, 216, 75, t, SOFT);
+        metal(104, 122, 176, 26); box(104, 122, 176, 26, COAL); wrapped(108, 125, 168, s_then_play ? "The game starts by itself when it's done." : "You can play when it's done.", WHITE, 1);
     }
-    snprintf(t, sizeof t, "Building %s", GAMES[s_job_game].name); text(90, 88, t, WHITE, 2);
-    text(90, 118, s_step, ICE, 1);
-    box(90, 136, 460, 14, NIGHT); box(90, 136, (int)(460 * s_progress), 14, GREEN); frame(90, 136, 460, 14, LINE);
-    snprintf(t, sizeof t, "%d%%   %d:%02d", (int)(s_progress * 100), secs / 60, secs % 60); text(90, 156, t, SOFT, 1);
-    wrapped(90, 182, 460, "This turns your ROM into a program made for this computer. It takes a couple of minutes the first time, and only a few seconds after small updates.", SOFT);
-    text(90, 230, s_then_play ? "The game starts as soon as it's done." : "You can play as soon as it's done.", GOLD, 1);
-    button(90, 254, 120, "Stop", RED, ID_STOP);
-    prompts(334, &(Prompt){ B_B, "Esc", "Stop" }, 1, SOFT);
+    metal(144, s_failed ? 142 : 100, 96, 13); box(144, s_failed ? 142 : 100, 96, 13, BLACK); big_centred(144, 96, s_failed ? 145 : 103, s_failed ? "OK" : "Stop", WHITE); spot(140, s_failed ? 138 : 96, 104, 21, ID_BACK);
+    prompts(204, &(Prompt){ s_failed ? B_A : B_B, s_failed ? "Enter" : "Esc", s_failed ? "OK" : "Stop" }, 1, INK);
 }
 
 /* What the buttons do right now. */
-static void draw_prompts(int y)
+static void draw_prompts(void)
 {
-    const char *a = NULL, *b = s_page == PLAY ? "Quit" : "Back"; int f = s_focus;
-    if (f >= ID_TAB && f < ID_TAB + PAGES) a = "Open";
-    else if (f >= ID_PLAY && f < ID_PLAY + GAMES_N) a = ((const char *[]){ "Choose ROM", "Build and play", "Update and play", "Play" })[s_state[f - ID_PLAY]];
-    else if (f >= ID_FILE && f < ID_FILE + FILES && f - ID_FILE < s_files_n) a = s_files[f - ID_FILE].kind <= DIR_IN ? "Open folder" : "Use this ROM";
-    else if (f >= ID_SET && f < ID_SET + SETTINGS_N) a = "Next option";
-    else if (f == ID_FOUND || f == ID_BROWSE) a = PHONE ? "Choose a file" : "Open";
-    else if (f == ID_MENU_ADD) a = "Add";
-    if (s_page == ROMS && s_browsing) b = "Up a folder";
-    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move and change" : "Move" }, { B_A, "Enter", a },
-        { B_X, NULL, s_page == ROMS && !PHONE ? "Usual places" : NULL }, { B_Y, NULL, s_page == ROMS && !PHONE ? "Browse" : NULL }, { B_B, "Esc", b } };
-    prompts(y, p, LEN(p), INK);
+    const char *a = NULL, *b = s_page == HOME ? PHONE ? "Leave" : "Quit" : s_page == ROMS && s_browsing ? "Up a folder" : "Back"; int i = s_sel - lead();
+    if (s_page == HOME) a = s_sel < GAMES_N ? ((const char *[]){ "Choose the ROM", "Build and play", "Update and play", "Play" })[s_state[s_sel]] : s_sel == TO_QUIT ? "Quit" : "Open";
+    else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : "Add";
+    else if (s_page == ROMS) a = PHONE ? "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
+    else a = "Next page";
+    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : s_page == ROMS && PHONE ? NULL : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
+    prompts(204, p, LEN(p), s_page == HELP ? WHITE : INK);
 }
 
+/* Draws at the original's size, then enlarges: first by a whole number, so pixels stay sharp, then smoothly to fit. */
 static void draw(void)
 {
-    s_spots_n = 0;
-    box(0, 0, W, H, NIGHT);
-    /* a strip of ice along the bottom, with the red line and a faceoff dot */
-    box(0, 318, W, 42, (C){ 200, 232, 246, 255 }); box(0, 316, W, 2, GOLD); box(0, 310, W, 6, (C){ 220, 224, 232, 255 });
-    for (int x = 0; x < W; x += 97) for (int k = 0; k < 9; k++) box(x + 20 + k, 352 - k * 2, 1, 1, WHITE);
-    if (s_job || s_failed) { draw_build(); SDL_RenderPresent(s_draw); return; }
-    box(0, 0, W, 40, PANEL); box(0, 40, W, 1, RED); box(0, 42, W, 1, BLUE);
-    text(16, 12, "NHL '94", WHITE, 2);
-    for (int i = 0, x = 230; i < PAGES; i++) {
-        int w = width(PAGE_NAMES[i], 1) + 24, on = spot(x, 8, w, 24, ID_TAB + i);
-        if (i == s_page) box(x, 8, w, 24, HOT);
-        if (on) frame(x, 8, w, 24, WHITE);
-        if (i == s_page) box(x, 30, w, 2, GOLD);
-        centred(x, w, 16, PAGE_NAMES[i], i == s_page ? WHITE : SOFT, 1); x += w + 6;
-        if (i == PAGES - 1) { if (s_pad_on) symbol(x + 2, 17, B_RB); else if (!s_touch) key_cap(x + 2, 17, "E"); }
-    }
-    if (s_pad_on) symbol(222 - symbol_width(B_LB), 17, B_LB); else if (!s_touch) key_cap(207, 17, "Q");
-    if (s_page == PLAY) draw_play(); else if (s_page == ROMS) draw_roms(); else if (s_page == SETTINGS) draw_settings(); else draw_help();
-    if (s_note[0]) { int w = width(s_note, 1) + 20; box((W - w) / 2, 321, w, 17, NIGHT); centred(0, W, 326, s_note, s_note_colour, 1); }
-    draw_prompts(s_note[0] ? 345 : 336);
-    SDL_RenderPresent(s_draw);
+    int ow = W, oh = H, k;
+    s_spots_n = 0; SDL_SetRenderTarget(s_draw, s_screen);
+    if (s_job || s_failed) draw_build();
+    else { if (s_page == HOME) draw_home(); else if (s_page == ROMS) draw_roms(); else if (s_page == SETTINGS) draw_settings(); else draw_help(); draw_prompts(); }
+    SDL_SetRenderTarget(s_draw, NULL); SDL_GetRendererOutputSize(s_draw, &ow, &oh);
+    k = ow * H < oh * W ? (ow + W - 1) / W : (oh + H - 1) / H; if (k < 1) k = 1; if (k > 8) k = 8;
+    if (!s_large || k != s_large_k) { if (s_large) SDL_DestroyTexture(s_large); s_large = SDL_CreateTexture(s_draw, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_TARGET, W * k, H * k); s_large_k = k; if (s_large) SDL_SetTextureScaleMode(s_large, SDL_ScaleModeLinear); }
+    SDL_SetTextureScaleMode(s_screen, SDL_ScaleModeNearest);
+    if (s_large) { SDL_SetRenderTarget(s_draw, s_large); SDL_RenderCopy(s_draw, s_screen, NULL, NULL); SDL_SetRenderTarget(s_draw, NULL); }
+    SDL_SetRenderDrawColor(s_draw, 0, 0, 0, 255); SDL_RenderClear(s_draw); SDL_RenderCopy(s_draw, s_large ? s_large : s_screen, NULL, NULL); SDL_RenderPresent(s_draw);
 }
 
 /* ---- doing things ---- */
@@ -713,7 +839,7 @@ static void use_rom(const char *path)
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
     s_files_n = FILES - 1; add_file(path, path, 0);
     File f = s_files_n == FILES ? s_files[FILES - 1] : (File){ .kind = ROM_OTHER }; s_files_n = n; memcpy(&s_files[FILES - 1], keep, sizeof keep);
-    if (f.kind == ROM_GOOD) { start_build(f.game, path, 0); s_page = PLAY; s_focus = ID_PLAY + f.game; }
+    if (f.kind == ROM_GOOD) { start_build(f.game, path, 0); go(HOME); choose(f.game); }
     else if (f.kind == ROM_ZIP) note(PHONE ? "There's no ROM in that zip file." : "That's a zip file. Unzip it first, then pick the .bin or .md file inside.", GOLD);
     else if (f.kind == ROM_HOCKEY) note("That's a hockey ROM, but not a version that's supported yet.", GOLD);
     else note("That isn't one of the supported ROMs.", GOLD);
@@ -742,60 +868,57 @@ static void change(int i, int by)
 {
     Setting *s = &s_set[i]; s->value = (s->value + by + s->count) % s->count; save_setting(s);
 }
+static Uint32 s_quit_asked;
 static int s_quit;
-static void activate(int id, int x)
+static void click_row(int x)        /* x is where it was clicked, or -1 for a button press */
 {
     s_note[0] = 0;
-    if (id >= ID_TAB && id < ID_TAB + PAGES) go(id - ID_TAB);
-    else if (id >= ID_PLAY && id < ID_PLAY + GAMES_N) { int g = id - ID_PLAY; if (s_state[g] == NO_ROM) go(ROMS); else play(g); }
-    else if (id >= ID_FILE && id < ID_FILE + FILES && id - ID_FILE < s_files_n) {
-        File f = s_files[id - ID_FILE];
-        if (f.kind <= DIR_IN) { open_folder(f.path); s_focus = ID_FILE; } else use_rom(f.path);
-    } else if (id == ID_FOUND) { find_roms(); if (s_files_n) s_focus = ID_FILE; }
-    else if (id == ID_BROWSE && PHONE) java("pickRom", "");
-    else if (id == ID_BROWSE) { const char *home = getenv("HOME"); open_folder(s_folder[0] ? s_folder : home ? home : "/"); s_focus = ID_FILE; }
-    else if (id >= ID_SET && id < ID_SET + SETTINGS_N) change(id - ID_SET, x > 380 && x < (PHONE ? 480 : 396) ? -1 : 1);
-    else if (id == ID_STOP) stop_build();
-    else if (id == ID_OK) s_failed = 0;
-    else if (id == ID_MENU_ADD) add_to_menu();
+    if (s_page == HOME) {
+        if (s_sel < GAMES_N) { int g = s_sel; if (s_state[g] != NO_ROM) { play(g); return; } go(ROMS); if (!PHONE) for (int i = s_files_n - 1; i >= 0; i--) if (s_files[i].kind == ROM_GOOD && s_files[i].game == g) choose(lead() + i); }
+        else if (s_sel == TO_QUIT) s_quit = 1; else go(ROMS + s_sel - TO_ROMS);
+    } else if (s_page == SETTINGS) {
+        int i = s_sel + FIRST_SET;
+        if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else add_to_menu();
+    } else if (s_page == HELP) s_help = (s_help + 1) % HELP_PAGES;
+    else if (PHONE) java("pickRom", "");
+    else if (s_sel < lead()) {
+        if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
+        else { const char *home = getenv("HOME"); open_folder(s_folder[0] ? s_folder : home ? home : "/"); choose(lead()); }
+    } else { File f = s_files[s_sel - lead()]; if (f.kind <= DIR_IN) { open_folder(f.path); choose(lead()); } else use_rom(f.path); }
 }
-/* Moves to the nearest thing in a direction. */
 static void step(int dx, int dy)
 {
-    if (dx && s_focus >= ID_SET && s_focus < ID_SET + SETTINGS_N) { change(s_focus - ID_SET, dx); return; }
-    if (dy && s_focus >= ID_FILE && s_focus < ID_FILE + FILES) {
-        int i = s_focus - ID_FILE + dy;
-        if (i >= 0 && i < s_files_n) { s_focus = ID_FILE + i; if (i < s_scroll) s_scroll = i; if (i >= s_scroll + ROWS_SHOWN) s_scroll = i - ROWS_SHOWN + 1; return; }
-        if (dy > 0) return;
-    }
-    const Spot *from = NULL, *best = NULL; int score = 1 << 30;
-    for (int i = 0; i < s_spots_n; i++) if (s_spots[i].id == s_focus) from = &s_spots[i];
-    if (!from) { if (s_spots_n) s_focus = s_spots[s_spots_n - 1].id; return; }
-    for (int i = 0; i < s_spots_n; i++) {
-        const Spot *t = &s_spots[i]; int ax = t->x + t->w / 2 - from->x - from->w / 2, ay = t->y + t->h / 2 - from->y - from->h / 2;
-        int along = dx ? ax * dx : ay * dy, across = abs(dx ? ay : ax);
-        if (t == from || along <= 0 || (dx && across > along * 2)) continue;
-        if (along + across * 2 < score) { score = along + across * 2; best = t; }
-    }
-    if (best) s_focus = best->id;
+    if (s_job || s_failed) return;
+    if (dy && s_page != HELP) {
+        int n = rows(), to = s_sel + dy;
+        if (s_note[0] && !s_quit_asked) s_note[0] = 0;
+        if (s_page != ROMS && s_page != SETTINGS) to = (to + n) % n;
+        choose(to);
+    } else if (dx && s_page == SETTINGS && s_sel + FIRST_SET < SETTINGS_N) change(s_sel + FIRST_SET, dx);
+    else if (dx && s_page == ROMS) choose(s_sel + dx * shown());
+    else if (dx && s_page == HELP && s_help + dx >= 0 && s_help + dx < HELP_PAGES) s_help += dx;
 }
-static void turn_page(int by) { if (!s_job && !s_failed) { s_note[0] = 0; go((s_page + by + PAGES) % PAGES); } }
-static Uint32 s_quit_asked;
 static void back(void)
 {
     if (s_job) { stop_build(); return; }
     if (s_failed) { s_failed = 0; return; }
     if (s_page == ROMS && s_browsing) {         /* up a folder, landing on the one we came out of */
         char from[PATH], up[PATH + 4];
-        if (!strcmp(s_folder, "/")) { find_roms(); s_focus = s_files_n ? ID_FILE : ID_BROWSE; return; }
+        if (!strcmp(s_folder, "/")) { find_roms(); choose(s_files_n ? lead() : 1); return; }
         snprintf(from, sizeof from, "%s", s_folder); snprintf(up, sizeof up, "%s/..", s_folder);
-        open_folder(up); s_focus = ID_FILE;
-        for (int i = 0; i < s_files_n; i++) if (s_files[i].kind == DIR_IN && !strcmp(s_files[i].path[0] == '/' && s_files[i].path[1] == '/' ? s_files[i].path + 1 : s_files[i].path, from)) s_focus = ID_FILE + i;
+        open_folder(up); choose(lead());
+        for (int i = 0; i < s_files_n; i++) if (s_files[i].kind == DIR_IN && !strcmp(s_files[i].path[0] == '/' && s_files[i].path[1] == '/' ? s_files[i].path + 1 : s_files[i].path, from)) choose(lead() + i);
         return;
     }
-    if (s_page != PLAY) { s_note[0] = 0; go(PLAY); return; }
+    if (s_page != HOME) { s_note[0] = 0; go(HOME); return; }
     if (s_quit_asked && SDL_GetTicks() - s_quit_asked < 3000) { s_quit = 1; return; }
-    s_quit_asked = SDL_GetTicks(); note("Press it again to close the launcher.", GOLD);
+    s_quit_asked = SDL_GetTicks(); note(PHONE ? "Press it again to leave." : "Press it again to quit.", GOLD);
+}
+static void click(int id, int x)
+{
+    if (s_job || s_failed || id == ID_BACK) back();
+    else if (id == ID_PREV) step(-1, 0); else if (id == ID_NEXT) step(1, 0);
+    else if (id >= ID_ROW) { choose(id - ID_ROW); click_row(x); }
 }
 
 /* ---- directions on a controller: one step, then more while it's held ---- */
@@ -820,35 +943,32 @@ static int under_mouse(void) { for (int i = s_spots_n - 1; i >= 0; i--) { const 
 
 static void on_event(const SDL_Event *e)
 {
+    int busy = s_job || s_failed;
     switch (e->type) {
     case SDL_QUIT: s_quit = 1; break;
-    case SDL_MOUSEMOTION: { if (s_pad_on && abs(e->motion.xrel) + abs(e->motion.yrel) < 3) break; use_mouse(); s_mouse_x = e->motion.x; s_mouse_y = e->motion.y; int id = under_mouse(); if (id) s_focus = id; break; }
+    case SDL_MOUSEMOTION: {
+        if (s_pad_on && abs(e->motion.xrel) + abs(e->motion.yrel) < 3) break;
+        use_mouse(); s_mouse_x = e->motion.x; s_mouse_y = e->motion.y; int id = under_mouse(); if (id >= ID_ROW && !busy && !PHONE) choose(id - ID_ROW); break; }
     case SDL_MOUSEBUTTONDOWN:
-        use_mouse();
-        s_mouse_x = e->button.x; s_mouse_y = e->button.y;
-        if (e->button.button == SDL_BUTTON_LEFT) { int id = under_mouse(); if (id) { s_focus = id; activate(id, s_mouse_x); } }
+        use_mouse(); s_mouse_x = e->button.x; s_mouse_y = e->button.y;
+        if (e->button.button == SDL_BUTTON_LEFT) { int id = under_mouse(); if (id) click(id, s_mouse_x); }
         break;
-    case SDL_MOUSEWHEEL:
-        if (s_page == ROMS && s_files_n > ROWS_SHOWN) {
-            s_scroll -= e->wheel.y * 3; if (s_scroll > s_files_n - ROWS_SHOWN) s_scroll = s_files_n - ROWS_SHOWN; if (s_scroll < 0) s_scroll = 0;
-            if (s_focus >= ID_FILE && s_focus < ID_FILE + FILES) { int i = s_focus - ID_FILE; if (i < s_scroll) s_focus = ID_FILE + s_scroll; if (i >= s_scroll + ROWS_SHOWN) s_focus = ID_FILE + s_scroll + ROWS_SHOWN - 1; }
-        }
-        break;
+    case SDL_MOUSEWHEEL: use_mouse(); for (int k = abs(e->wheel.y); k > 0 && !busy && (s_page == ROMS || s_page == SETTINGS); k--) step(0, e->wheel.y > 0 ? -1 : 1); break;
     case SDL_DROPFILE: if (!s_job) use_rom(e->drop.file); SDL_free(e->drop.file); break;
     case SDL_KEYDOWN:
         use_keys();
         switch (e->key.keysym.sym) {
         case SDLK_UP: step(0, -1); break; case SDLK_DOWN: step(0, 1); break;
         case SDLK_LEFT: step(-1, 0); break; case SDLK_RIGHT: step(1, 0); break;
-        case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!e->key.repeat) activate(s_focus, -1); break;
-        case SDLK_q: case SDLK_PAGEUP: turn_page(-1); break; case SDLK_e: case SDLK_TAB: case SDLK_PAGEDOWN: turn_page(1); break;
+        case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (e->key.repeat || s_job) break; if (s_failed) back(); else click_row(-1); break;
+        case SDLK_PAGEUP: step(s_page == ROMS ? -1 : 0, 0); break; case SDLK_PAGEDOWN: step(s_page == ROMS, 0); break;
         case SDLK_ESCAPE: if (!e->key.repeat) back(); break;
         case SDLK_AC_BACK: use_mouse(); back(); break;
         case SDLK_F11: SDL_SetWindowFullscreen(s_window, SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP); break;
         default: break;
         }
         break;
-    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET: if (s_font) SDL_DestroyTexture(s_font); make_font(); break;
+    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET: make_font(); make_scenes(); break;
     case SDL_APP_DIDENTERFOREGROUND: check_games(); load_settings(); lean(0, 0, 0); break;      /* back from a game */
     case SDL_CONTROLLERDEVICEADDED: find_pads(); break;
     case SDL_CONTROLLERDEVICEREMOVED: SDL_GameControllerClose(SDL_GameControllerFromInstanceID(e->cdevice.which)); lean(0, 0, 0); find_pads(); break;
@@ -862,11 +982,10 @@ static void on_event(const SDL_Event *e)
         case SDL_CONTROLLER_BUTTON_DPAD_UP: lean(0, -1, 0); break; case SDL_CONTROLLER_BUTTON_DPAD_DOWN: lean(0, 1, 0); break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: lean(-1, 0, 0); break; case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: lean(1, 0, 0); break;
         /* A starts a build, so a second press of it mustn't stop one. B does that. */
-        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_START: if (!s_job) activate(s_focus, -1); break;
+        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_START: if (s_job) break; if (s_failed) back(); else click_row(-1); break;
         case SDL_CONTROLLER_BUTTON_B: back(); break;
-        case SDL_CONTROLLER_BUTTON_X: if (s_page == ROMS && !PHONE && !s_job && !s_failed) activate(ID_FOUND, -1); break;
-        case SDL_CONTROLLER_BUTTON_Y: if (s_page == ROMS && !PHONE && !s_job && !s_failed) activate(ID_BROWSE, -1); break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: turn_page(-1); break; case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: turn_page(1); break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: step(s_page == ROMS || s_page == HELP ? -1 : 0, 0); break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: step(s_page == ROMS || s_page == HELP, 0); break;
         default: break;
         }
         break;
@@ -888,21 +1007,18 @@ int main(int argc, char **argv)
     mkdir("data", 0755);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER)) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    s_window = SDL_CreateWindow("NHL '94", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * 2, H * 2, WINDOW);
+    s_window = SDL_CreateWindow("NHL '94", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * 3, H * 3, WINDOW);
     s_draw = s_window ? SDL_CreateRenderer(s_window, -1, SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!s_draw) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowMinimumSize(s_window, W, H); SDL_RenderSetLogicalSize(s_draw, W, H);
-    make_font(); check_games(); load_settings(); find_roms(); go(PLAY);
+    make_font(); make_scenes(); check_games(); load_settings(); find_roms();
     int any = 0; for (int g = 0; g < GAMES_N; g++) any |= s_state[g];
-    if (!any) { go(ROMS); note("Welcome. Start by picking your ROM file.", WHITE); }
+    if (!any) note("Welcome. Start by adding a game from your own ROM file.", WHITE);
     while (!s_quit) {
         SDL_Event e;
-        if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
+        if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job || s_page == HOME ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
         tend_lean(); tend_build();
-        if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "close the launcher")) s_note[0] = 0; }
-        if ((s_job || s_failed) && s_focus != ID_STOP && s_focus != ID_OK) s_focus = s_failed ? ID_OK : ID_STOP;
-        if (!s_job && !s_failed && (s_focus == ID_STOP || s_focus == ID_OK)) { go(PLAY); s_focus = ID_PLAY + s_job_game; }
-        SDL_SetRenderDrawColor(s_draw, 0, 0, 0, 255); SDL_RenderClear(s_draw);
+        if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "Press it again")) s_note[0] = 0; }
         draw();
     }
     stop_build();

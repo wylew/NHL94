@@ -7,9 +7,9 @@ mkdir -p shots
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 key() { adb shell input keyevent "$1"; sleep 0.7; }
 size=$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+'); H=${size%x*}; W=${size#*x}      # landscape
-# The launcher is 640x360, centred. tap x y taps there.
+# The launcher is 384x216, centred. tap x y taps there.
 tap() { read -r X Y <<<"$(python3 -c "
-s=min($W/640,$H/360); print(int(($W-640*s)/2+$1*s), int(($H-360*s)/2+$2*s))")"; adb shell input tap "$X" "$Y"; sleep 1.5; }
+s=min($W/384,$H/216); print(int(($W-384*s)/2+$1*s), int(($H-216*s)/2+$2*s))")"; adb shell input tap "$X" "$Y"; sleep 1.5; }
 
 adb root; sleep 3; adb wait-for-device
 adb install -r NHL94.apk
@@ -18,7 +18,7 @@ adb logcat -c
 adb shell am start -W -n $APP/.StartActivity; sleep 8; shot 1-first-start
 python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
-tap 440 215; sleep 3; shot 2-file-picker
+tap 192 129; shot 1b-rom-files; tap 192 134; sleep 3; shot 2-file-picker
 for attempt in 1 2 3 4 5 6; do      # new files take a moment to be listed
   adb shell uiautomator dump /data/local/tmp/ui.xml; adb pull /data/local/tmp/ui.xml shots/picker.xml
   at="$(python3 - <<'P'
@@ -35,9 +35,9 @@ adb shell am force-stop $APP; key KEYCODE_HOME
 adb shell mkdir -p $FILES/data/nhl94; adb push test.bin $FILES/data/nhl94/rom.bin
 owner=$(adb shell stat -c %u /data/data/$APP); adb shell chown -R "$owner" $FILES/data; adb shell chmod -R 777 $FILES/data
 adb shell am start -W -n $APP/.StartActivity; sleep 5; shot 5-ready
-tap 400 20; tap 590 100; shot 6-settings
-tap 490 20; shot 7-help
-tap 245 20; tap 150 170; sleep 8; shot 8-game; sleep 1; shot 9-game-later
+tap 192 142; tap 300 53; shot 6-settings
+tap 64 14; tap 192 155; shot 7-help
+tap 64 14; tap 192 103; sleep 8; shot 8-game; sleep 1; shot 9-game-later
 # The on-screen buttons, placed the way TouchControls.java does. hold x y ms, in its units from the left (or right, when negative) and bottom.
 D=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
 hold() { read -r X Y <<<"$(python3 -c "
@@ -52,7 +52,7 @@ key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; sh
 problems=0
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
-tap 150 170; sleep 6; shot 16-second-start
+tap 192 103; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }
@@ -62,7 +62,7 @@ adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
 import base64, glob, io
 from PIL import Image, ImageDraw
-files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0]))
+files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0].rstrip("b")))
 sheet = Image.new("RGB", (3 * 604, (len(files) + 2) // 3 * 290))
 for i, f in enumerate(files):
     try: im = Image.open(f).convert("RGB")
