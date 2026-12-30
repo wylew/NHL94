@@ -55,7 +55,7 @@ tap 150 170; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }
-grep -E "FATAL|AndroidRuntime|DEBUG  :|SDL/|tombstone" shots/logcat.txt | tail -60
+grep -E "F DEBUG  |F libc  |E AndroidRuntime|Process $APP|:$APP|Killing .*$APP|Start proc .*$APP" shots/logcat.txt | cut -c1-230 | head -120
 # A small contact sheet in the log, for when the pictures can't be downloaded.
 python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
 import base64, glob, io
