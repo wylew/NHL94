@@ -40,7 +40,7 @@ Each needs its own build, because its code is different. To add another, see bel
 
 The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
 
-In the settings menu, the D-pad or left stick moves, A changes and B goes back. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
+In the settings menu, the D-pad or left stick moves, A changes and B goes back. **Quit to launcher** is at the bottom of it, and asks you to press twice. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
 
 ## Settings
 
@@ -86,3 +86,21 @@ The engine is [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by
 - `runner-nhl94.patch` lets the sound chip answer in time, and adds hooks for the high-resolution picture and for freezing the game.
 
 The NHL 2026 edition is the work of its own authors in the NHL '94 community. It isn't included here.
+
+## Android
+
+The Android app has no game code in it. It asks for your ROM on the phone, checks it, and runs it directly on the engine's 68000 interpreter instead of converting it first, so one app works for both ROMs. Everything else is the same: the launcher, the drawing and the settings. It needs a 64-bit ARM phone or handheld with Android 7 or later.
+
+- **Get it:** GitHub builds it from every change. Open the Actions tab, choose the newest "Android app" run, and download `NHL94-apk` at the bottom (you need to be signed in). Unzip it and open the `.apk` on your phone.
+- **Controls:** buttons on the screen, or any controller. The buttons hide when you use a controller, and come back when you touch the screen. The phone's Back button opens and closes the settings menu.
+- **Updating:** builds are signed with a throwaway key, so Android makes you uninstall the old one first, which deletes your saves. To avoid that, make a key once and add it to the repository's secrets, as `NHL94_KEYSTORE_BASE64` and `NHL94_KEYSTORE_PASSWORD`:
+
+  ```
+  keytool -genkeypair -keystore own.keystore -alias nhl94 -keyalg RSA -keysize 3072 -validity 10000 -dname CN=NHL94
+  base64 -w0 own.keystore
+  ```
+
+  Keep `own.keystore` and its password somewhere safe, and never commit them.
+- **Building it yourself:** with the Android SDK and Gradle installed, `./prepare_engine.sh && android/get_sdl.sh && cd android && gradle assembleRelease`.
+- `player/` is what runs a ROM directly. It also builds on Linux: `./prepare_engine.sh && cmake -S player -B build/player && cmake --build build/player`.
+- `android/try_it.sh` walks through the app in an emulator, using a test ROM of our own from `tools/test_rom.py`.

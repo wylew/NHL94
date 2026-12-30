@@ -162,10 +162,19 @@ static void fit_window(void)
     }
 }
 
+/* Remembers every key press until the menu has seen it, even one that came and went between two frames. */
+static volatile uint8_t s_tapped[SDL_NUM_SCANCODES];
+static int SDLCALL remember_key(void *unused, SDL_Event *e)
+{
+    (void)unused;
+    if (e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.scancode < SDL_NUM_SCANCODES) s_tapped[e->key.keysym.scancode] = 1;
+    return 0;
+}
+
 void nhl94_dev_frame(void)
 {
     static int inited;
-    if (!inited) { inited = 1;
+    if (!inited) { inited = 1; SDL_AddEventWatch(remember_key, NULL);
                    { const char *dir = getenv("GENESIS_USER_DIR"); if (dir && *dir && chdir(dir)) fprintf(stderr, "[nhl94] can't open %s\n", dir); }
                    if (getenv("NHL94_LAUNCHER")) MAIN_ITEMS[NMAIN - 1].label = "Quit to launcher";
                    settings_load(); apply_side_effects();
@@ -178,7 +187,9 @@ void nhl94_dev_frame(void)
     int n = 0;
     const uint8_t *k = SDL_GetKeyboardState(&n);
     if (!k) return;
-#define PRESSED(sc) (k[sc] && !prev[sc])
+    uint8_t tapped[SDL_NUM_SCANCODES];
+    for (int i = 0; i < SDL_NUM_SCANCODES; i++) if ((tapped[i] = s_tapped[i])) s_tapped[i] = 0;
+#define PRESSED(sc) (tapped[sc] || (k[sc] && !prev[sc]))
     /* Controllers: tap Select (SDL calls it Back) to open or close; D-pad or left stick, A and B while open. */
     enum { P_TOGGLE, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_A, P_B, P_N };
     int pad[P_N] = {0};
