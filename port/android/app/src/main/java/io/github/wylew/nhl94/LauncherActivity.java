@@ -30,7 +30,7 @@ public class LauncherActivity extends ScreenActivity {
 
     @Override
     protected void onCreate(Bundle state) {
-        touch = getPreferences(MODE_PRIVATE).getInt(TOUCH, square() ? ONE_THUMB : BUTTONS);
+        touch = getSharedPreferences("phone", MODE_PRIVATE).getInt(TOUCH, square(this) ? ONE_THUMB : BUTTONS);
         try { Os.setenv("NHL94_TOUCH", String.valueOf(touch), true); } catch (ErrnoException e) { throw new RuntimeException(e); }
         turn(touch != BUTTONS);
         super.onCreate(state);
@@ -40,7 +40,7 @@ public class LauncherActivity extends ScreenActivity {
 
     /** The setting was changed. */
     public void touch(String value) {
-        runOnUiThread(() -> { touch = Integer.parseInt(value); getPreferences(MODE_PRIVATE).edit().putInt(TOUCH, touch).apply(); turn(touch != BUTTONS); fit(); });
+        runOnUiThread(() -> { touch = Integer.parseInt(value); getSharedPreferences("phone", MODE_PRIVATE).edit().putInt(TOUCH, touch).apply(); turn(touch != BUTTONS); fit(); });
     }
     public void checkKeyboard(String unused) { runOnUiThread(() -> startActivity(new Intent(this, KeyboardCheckActivity.class))); }
 

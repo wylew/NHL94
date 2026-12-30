@@ -13,7 +13,7 @@ public class StartActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (isTaskRoot()) startActivity(new Intent(this, LauncherActivity.class));
+        if (isTaskRoot()) startActivity(new Intent(this, ScreenActivity.square(this) ? UprightLauncherActivity.class : LauncherActivity.class));
         finish();
     }
 }

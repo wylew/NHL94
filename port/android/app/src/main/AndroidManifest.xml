@@ -15,6 +15,8 @@
         </activity>
         <activity android:name=".LauncherActivity" android:exported="false"
             android:screenOrientation="sensorLandscape" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale" />
+        <activity android:name=".UprightLauncherActivity" android:exported="false"
+            android:screenOrientation="nosensor" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale" />
         <!-- singleTop: two quick presses must not start two games, SDL can only have one. Its own process, so every game starts fresh and a crash comes back to the launcher. -->
         <activity android:name=".GameActivity" android:exported="false" android:process=":game" android:launchMode="singleTop" android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale" />

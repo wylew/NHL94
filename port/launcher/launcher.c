@@ -259,7 +259,7 @@ enum { XBOX, PLAYSTATION, NINTENDO };
 enum { B_A = SDL_CONTROLLER_BUTTON_A, B_B = SDL_CONTROLLER_BUTTON_B, B_X = SDL_CONTROLLER_BUTTON_X, B_Y = SDL_CONTROLLER_BUTTON_Y,
     B_SELECT = SDL_CONTROLLER_BUTTON_BACK, B_START = SDL_CONTROLLER_BUTTON_START, B_LB = SDL_CONTROLLER_BUTTON_LEFTSHOULDER, B_RB = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, B_DPAD = 100 };
 static int s_pad_on, s_style, s_touch = PHONE, s_upright;       /* s_upright: a phone with the thumb's space under the picture, which moves a highlight */
-static static SDL_GameControllerType s_pad_type;
+static SDL_GameControllerType s_pad_type;
 
 static void use_pad(SDL_GameController *c)
 {

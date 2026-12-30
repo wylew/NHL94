@@ -4,6 +4,7 @@ set -uxo pipefail
 APP=io.github.wylew.nhl94
 FILES=/sdcard/Android/data/$APP/files
 mkdir -p shots
+python3 -m pip install -q --user --break-system-packages pillow
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 problems=0
 opened() { adb shell pidof $APP:game || { echo "PROBLEM: the game isn't open at $1"; problems=1; }; }
@@ -63,13 +64,15 @@ press() { adb shell input tap "$1" "$2"; sleep 1; }
 slide() { adb shell input ${5:-touchscreen} swipe 540 "$1" 540 "$2" "$3"; sleep "$4"; }
 key KEYCODE_BACK; sleep 1; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4
 tap 192 142; tap 300 138; sleep 2; upright 17-one-thumb-chosen
-press 150 675; slide 1800 1400 400 1; upright 18-launcher-by-thumb
+T=$(python3 -c "
+from PIL import Image; im=Image.open('shots/17-one-thumb-chosen.png').convert('L'); print(next(y for y in range(im.height) if max(im.crop((0,y,im.width,y+1)).tobytes()) > 60))")      # the picture starts below the camera
+press 150 $((675 + T)); slide 1800 1400 400 1; upright 18-launcher-by-thumb
 press 540 1700; sleep 8; opened 19; upright 19-game-upright
-press 150 875; upright 20-menu-upright
+press 150 $((875 + T)); upright 20-menu-upright
 slide 1500 1780 400 1; shot 21-two-steps-down
 slide 500 780 400 1 touchpad; shot 22-two-more-from-a-touchpad
 key KEYCODE_G; shot 23-any-letter-chooses
-key KEYCODE_BACK; press 150 875; slide 1700 1550 300 1; press 540 1700; press 540 1700; sleep 4; upright 24-quit-by-thumb
+key KEYCODE_BACK; press 150 $((875 + T)); slide 1700 1550 300 1; press 540 1700; press 540 1700; sleep 4; upright 24-quit-by-thumb
 adb shell pidof $APP:game && { echo "PROBLEM: the upright game is still running after quitting"; problems=1; }
 adb shell am force-stop $APP; adb shell am start -W -n $APP/.KeyboardCheckActivity; sleep 2
 slide 500 780 300 1 touchpad; key KEYCODE_G; key KEYCODE_SPACE; shot 25-keyboard-check
@@ -84,7 +87,7 @@ grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: som
 grep -E "F DEBUG   : +#0|F libc  |E AndroidRuntime|V SDL  |Process $APP|Killing .*$APP|Start proc .*$APP|START u0.*$APP" shots/logcat.txt | cut -c1-200 | tail -150
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 # A small contact sheet in the log, for when the pictures can't be downloaded.
-python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
+python3 - <<'P'
 import base64, glob, io
 from PIL import Image, ImageDraw
 files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0].rstrip("b")))
