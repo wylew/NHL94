@@ -4,7 +4,7 @@ NHL Hockey '94 (Sega Genesis) with widescreen and smoother animation, for Linux 
 
 The game's rules, physics and AI are the original code, from **your own ROM**. Only the drawing is new, and it never writes to the game's memory: `tools/check_unchanged.py` plays the same match with it off and on and compares.
 
-No ROM, and nothing made from one, is in this repo.
+No ROM or game code is in this repo. The only thing made from one is the front page's screenshots.
 
 ## Linux: the AppImage
 

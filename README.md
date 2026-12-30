@@ -4,6 +4,25 @@ The original NHL Hockey '94 (Sega Genesis) on modern screens: widescreen, smooth
 
 It's still the original game. Its rules, physics and AI run from **your own ROM**, and only the drawing is new. The app comes without any games in it.
 
+![The opening faceoff, with both benches and the crowd in view](docs/screenshots/faceoff.png)
+
+| | |
+|---|---|
+| ![Players around the net](docs/screenshots/attack.png) | ![A goal by Robitaille, assisted by Gretzky and Sandstrom](docs/screenshots/goal.png) |
+| ![The scoreboard and the ice resurfacer before the game](docs/screenshots/scoreboard.png) | ![The game setup screen](docs/screenshots/setup.png) |
+
+*NHL Hockey '94 running at 1920 x 1080 with Widescreen set to 16:9.*
+
+## What's new
+
+- **Widescreen:** 16:9, 21:9 or the full width of the rink. You see more ice, benches and crowd, and nothing is stretched. The menus and the scoreboard fill the screen too.
+- **Smoother animation:** newly drawn in-between frames for the skaters. There's also an optional mode for 120 Hz and faster screens.
+- **No flicker:** the console could only draw so many players side by side. That limit is gone.
+- **Controllers:** everything works with one, including the launcher and the settings. Android has buttons on the screen as well.
+- **The same game underneath:** nothing new ever writes to the game's memory, so it plays exactly as it did.
+
+Widescreen, the new animation and the flicker fix can each be turned off in the settings, even in the middle of a match.
+
 ## Get it
 
 | | Download | Needs |
@@ -30,7 +49,7 @@ Then pick your ROM and play. These two work:
 | Path | What it is |
 |---|---|
 | [`port/`](port/README.md) | The apps, and how they work |
-| `docs/` | Notes on the game: [animation](docs/animation.md), [skating and momentum](docs/skating.md), [memory and formats](docs/widescreen.md) |
+| `docs/` | The screenshots, and notes on the game: [animation](docs/animation.md), [skating and momentum](docs/skating.md), [memory and formats](docs/widescreen.md) |
 | `nhl94/`, `scripts/` | The Python workshop where the drawing was worked out. It records scripted matches to video |
 
 To use the workshop, with Python 3, ffmpeg and the original '94 ROM:
@@ -47,4 +66,4 @@ Videos are saved in `out/`, which git ignores.
 
 ## Credits and license
 
-A fan project, with no connection to the NHL, EA or Sega. The apps run on [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by Matthew Stanley, which is for **noncommercial use only**. See its [license](port/ENGINE-LICENSE.md) and [permissions](port/ENGINE-PERMISSIONS.md). The NHL 2026 edition is the work of its own authors in the NHL '94 community, and isn't included.
+A fan project, with no connection to the NHL, EA or Sega. The game shown in the screenshots, its art and the team logos belong to their owners. The apps run on [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by Matthew Stanley, which is for **noncommercial use only**. See its [license](port/ENGINE-LICENSE.md) and [permissions](port/ENGINE-PERMISSIONS.md). The NHL 2026 edition is the work of its own authors in the NHL '94 community, and isn't included.
