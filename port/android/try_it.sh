@@ -13,6 +13,7 @@ s=min($W/640,$H/360); print(int(($W-640*s)/2+$1*s), int(($H-360*s)/2+$2*s))")"; 
 
 adb root; sleep 3; adb wait-for-device
 adb install -r NHL94.apk
+adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
 adb logcat -c
 adb shell am start -W -n $APP/.LauncherActivity; sleep 8; shot 1-first-start
 tap 440 215; sleep 3; shot 2-file-picker
