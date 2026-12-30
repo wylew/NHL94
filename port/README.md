@@ -117,3 +117,19 @@ The engine is [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by
 - `runner-nhl94.patch` lets the sound chip answer in time, and adds hooks for the high-resolution picture and for freezing the game.
 
 The NHL 2026 edition is the work of its own authors in the NHL '94 community. It isn't included here.
+
+## One thumb (an experiment, branch `one-thumb`)
+
+In the Android app, Settings > Touch controls > One thumb turns the phone upright, with the picture at the top and room for a thumb under it.
+It's meant for phones with a touch-sensitive keyboard, where the thumb never covers the screen, but works on any phone.
+
+| | On glass, or touching the keys | Pressing keys |
+|---|---|---|
+| Skate | Slide. The center follows the thumb | |
+| Pass, switch player (B) | Tap | Space |
+| Shoot, burst, check (C) | Flick and lift. It aims, and a faster flick winds up longer | Any letter, held as long as you like |
+| Menus | Slide to move, tap to choose | Any letter or Enter chooses |
+
+Two thumbs has the left one skate, and gives the right one two large buttons.
+`Thumb.java` turns movements into buttons and has no Android in it: `tools/thumb/ThumbTest.java` tests it, and can write a gesture as an input script to try on a real match.
+How a keyboard reports touches differs between makers. Settings > Keyboard check shows what a phone sends, and can share it as text.

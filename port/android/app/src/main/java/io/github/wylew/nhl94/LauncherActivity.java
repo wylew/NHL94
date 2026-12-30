@@ -2,7 +2,12 @@ package io.github.wylew.nhl94;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.net.Uri;
+import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.DisplayMetrics;
 import android.widget.Toast;
 
 import java.io.BufferedInputStream;
@@ -15,13 +20,35 @@ import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** The first screen. launcher/launcher.c draws it and calls pickRom and play. */
+/** The first screen. launcher/launcher.c draws it and calls pickRom, play, touch and checkKeyboard. */
 public class LauncherActivity extends ScreenActivity {
     private static final int PICK = 94;
     private static final long BIGGEST = 16 << 20;       // no supported ROM is near this
 
     @Override
     protected String[] getLibraries() { return new String[] { "SDL2", "launcher" }; }
+
+    private int touch;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        DisplayMetrics screen = new DisplayMetrics(); getWindowManager().getDefaultDisplay().getRealMetrics(screen);
+        float shape = (float) Math.max(screen.widthPixels, screen.heightPixels) / Math.min(screen.widthPixels, screen.heightPixels);
+        touch = getPreferences(MODE_PRIVATE).getInt(TOUCH, shape < 1.35f ? ONE_THUMB : BUTTONS);     // a nearly square screen has a keyboard under it
+        try { Os.setenv("NHL94_TOUCH", String.valueOf(touch), true); } catch (ErrnoException e) { throw new RuntimeException(e); }
+        turn();
+        super.onCreate(state);
+        fit();
+    }
+    // Not plain portrait: SDL won't draw a picture that's wider than it's high if it's told that.
+    private void turn() { setRequestedOrientation(touch == BUTTONS ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT); }
+    private void fit() { setThumbs(touch == BUTTONS ? null : new ThumbView(this, false, true, () -> false), 16 / 9f); }
+
+    /** The setting was changed. */
+    public void touch(String value) {
+        runOnUiThread(() -> { touch = Integer.parseInt(value); getPreferences(MODE_PRIVATE).edit().putInt(TOUCH, touch).apply(); turn(); fit(); });
+    }
+    public void checkKeyboard(String unused) { runOnUiThread(() -> startActivity(new Intent(this, KeyboardCheckActivity.class))); }
 
     public void pickRom(String unused) {
         runOnUiThread(() -> {
@@ -32,7 +59,7 @@ public class LauncherActivity extends ScreenActivity {
     }
 
     public void play(String game) {
-        runOnUiThread(() -> startActivity(new Intent(this, GameActivity.class).putExtra("game", game)));
+        runOnUiThread(() -> startActivity(new Intent(this, touch == BUTTONS ? GameActivity.class : UprightGameActivity.class).putExtra("game", game).putExtra(TOUCH, touch)));
     }
 
     @Override

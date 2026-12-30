@@ -440,6 +440,7 @@ static const char *const SMOOTH[] = { "Off", "120 Hz", "144 Hz", "Match display"
 static const char *const FLOORS[] = { "Original", "Gray" };
 static const char *const RINKS[] = { "Original", "HD" };
 static const char *const PLAYERS[] = { "Original", "Smooth 3x" };
+static const char *const TOUCH[] = { "Buttons", "One thumb", "Two thumbs" };
 static const char *const SCALES[] = { "1x", "2x", "3x", "4x", "5x", "6x" };
 static const char *const VOLUMES[] = { "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
 #define GAME_INI "nhl94_dev.ini"
@@ -456,8 +457,9 @@ static Setting s_set[] = {
     { GAME_INI, "", "Rink style", "Rink", 0, 2, RINKS, "HD is a redrawn rink in higher resolution, made for the original game." },
     { GAME_INI, "", "Player sprites", "Players", 0, 2, PLAYERS, "Smooth 3x rounds off the players' pixels." },
     { GAME_INI, "", "Box floors", "Bench floors", 1, 2, FLOORS, "Floors of the benches and penalty boxes. The cartridge shows the ice color there." },
+    { NULL, "", "touch", "Touch controls", 0, 3, TOUCH, "Buttons sideways, or hold the phone upright and play under the picture. Good with a keyboard phone." },
 };
-#define SETTINGS_N LEN(s_set)
+#define SETTINGS_N (LEN(s_set) - !PHONE)       /* touch controls come last, and only on a phone */
 
 /* Finds a key's line in an ini file's text. Sections are optional. */
 static char *ini_find(char *all, const char *section, const char *key)
@@ -479,8 +481,9 @@ static char *slurp(const char *path)
 }
 static void load_settings(void)
 {
+    const char *touch = getenv("NHL94_TOUCH"); static int asked; if (touch && !asked++) s_set[LEN(s_set) - 1].value = atoi(touch) % 3;        /* LauncherActivity.java keeps this one */
     for (int g = GAMES_N - 1; g >= 0; g--) for (int i = 0; i < SETTINGS_N; i++) {
-        char path[PATH + 64]; Setting *s = &s_set[i];
+        char path[PATH + 64]; Setting *s = &s_set[i]; if (!s->file) continue;
         snprintf(path, sizeof path, "%s/data/%s/%s", s_home, GAMES[g].id, s->file);
         char *all = slurp(path), *at = ini_find(all, s->section, s->key);
         if (at) {
@@ -493,6 +496,7 @@ static void load_settings(void)
 }
 static void save_setting(const Setting *s)
 {
+    if (!s->file) { char n[8]; snprintf(n, sizeof n, "%d", s->value); java(s->key, n); return; }
     int v = !strcmp(s->key, "volume") ? s->value * 10 : !strcmp(s->key, "window_scale") ? s->value + 1 : s->value;
     for (int g = 0; g < GAMES_N; g++) {
         char path[PATH + 64], dir[PATH + 32];
@@ -619,14 +623,14 @@ enum { HOME, ROMS, SETTINGS, HELP };
 enum { ID_BACK = 1, ID_PREV, ID_NEXT, ID_ROW = 1000 };
 enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main menu, after a row for each game */
 #define FIRST_SET (PHONE ? 2 : 0)       /* fullscreen and window size mean nothing on a phone */
-#define SET_ROWS (SETTINGS_N - FIRST_SET + !PHONE)                  /* with the applications menu at the end */
+#define SET_ROWS (SETTINGS_N - FIRST_SET + 1)       /* with the applications menu at the end, or on a phone the keyboard check */
 #define HELP_PAGES 3
 static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026" };
 static int s_page, s_sel, s_help;
 
 static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
 static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 1 : lead() + s_files_n) : 1; }
-static int shown(void) { return s_page == SETTINGS && PHONE ? 9 : 8; }
+static int shown(void) { return s_page == SETTINGS && PHONE ? 11 : 8; }
 static void choose(int row)
 {
     int n = rows(), most = shown(); s_sel = row < 0 ? 0 : row >= n ? n - 1 : row;
@@ -710,17 +714,17 @@ static void more_arrows(int high) { if (s_scroll > 0) arrow(42, 35, 1); if (s_sc
 
 static void draw_settings(void)
 {
-    int high = PHONE ? 13 : 15; setup("Settings");
+    int high = PHONE ? 11 : 15; setup("Settings");
     for (int r = 0; r < shown() && r + s_scroll < rows(); r++) {
         int row = r + s_scroll, y = 34 + r * high, i = row + FIRST_SET, on = row == s_sel;
-        big(54, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].label : "Applications menu", WHITE);
+        big(54, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].label : PHONE ? "Keyboard check" : "Applications menu", WHITE);
         if (on) cursor(204, y, 136, high);
-        big(220, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].names[s_set[i].value] : "Add to it", on ? GOLD : WHITE);
+        big(220, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].names[s_set[i].value] : PHONE ? "Open" : "Add to it", on ? GOLD : WHITE);
         if (i < SETTINGS_N && (on || s_touch)) { text(210, y + (high - 7) / 2, "<", WHITE); text(330, y + (high - 7) / 2, ">", WHITE); }
         spot(40, y, 304, high, ID_ROW + row);
     }
     more_arrows(high);
-    help_line(s_sel + FIRST_SET < SETTINGS_N ? s_set[s_sel + FIRST_SET].help : "Puts NHL '94 with your other apps, so you don't have to look for this file.", WHITE);
+    help_line(s_sel + FIRST_SET < SETTINGS_N ? s_set[s_sel + FIRST_SET].help : PHONE ? "For phones with a touch-sensitive keyboard. Shows what it tells apps." : "Puts NHL '94 with your other apps, so you don't have to look for this file.", WHITE);
 }
 
 static void draw_roms(void)
@@ -811,7 +815,7 @@ static void draw_prompts(void)
 {
     const char *a = NULL, *b = s_page == HOME ? PHONE ? "Leave" : "Quit" : s_page == ROMS && s_browsing ? "Up a folder" : "Back"; int i = s_sel - lead();
     if (s_page == HOME) a = s_sel < GAMES_N ? ((const char *[]){ "Choose the ROM", "Build and play", "Update and play", "Play" })[s_state[s_sel]] : s_sel == TO_QUIT ? "Quit" : "Open";
-    else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : "Add";
+    else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : PHONE ? "Open" : "Add";
     else if (s_page == ROMS) a = PHONE ? "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
     else a = "Next page";
     const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : s_page == ROMS && PHONE ? NULL : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
@@ -878,7 +882,7 @@ static void click_row(int x)        /* x is where it was clicked, or -1 for a bu
         else if (s_sel == TO_QUIT) s_quit = 1; else go(ROMS + s_sel - TO_ROMS);
     } else if (s_page == SETTINGS) {
         int i = s_sel + FIRST_SET;
-        if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else add_to_menu();
+        if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else if (PHONE) java("checkKeyboard", ""); else add_to_menu();
     } else if (s_page == HELP) s_help = (s_help + 1) % HELP_PAGES;
     else if (PHONE) java("pickRom", "");
     else if (s_sel < lead()) {

@@ -2,7 +2,7 @@ name: Android app
 # Builds the app and tries it in an Android emulator. No game code or ROM is involved: the app has none in it.
 on:
   push:
-    branches: [main, playable]
+    branches: [main, playable, one-thumb]
     paths: ['port/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
@@ -17,6 +17,8 @@ jobs:
       NHL94_NDK: 27.2.12479018
     steps:
       - uses: actions/checkout@v4
+      - name: Test the thumb gestures
+        run: cd port && javac -d /tmp/thumb android/app/src/main/java/io/github/wylew/nhl94/Thumb.java tools/thumb/ThumbTest.java && java -cp /tmp/thumb io.github.wylew.nhl94.ThumbTest
       - name: Fetch the engine and SDL
         run: port/prepare_engine.sh && port/android/get_sdl.sh
       - uses: actions/setup-java@v4

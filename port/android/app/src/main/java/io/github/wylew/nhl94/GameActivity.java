@@ -16,6 +16,10 @@ public class GameActivity extends ScreenActivity {
     private File folder;
     private TouchControls touch;
 
+    /** Whether a match is being played, as opposed to any kind of menu. In game/nhl94_video.c. */
+    static native boolean playing();
+    boolean upright() { return false; }
+
     @Override
     protected String[] getLibraries() { return new String[] { "SDL2", "nhl94" }; }
 
@@ -28,10 +32,12 @@ public class GameActivity extends ScreenActivity {
         folder = new File(getExternalFilesDir(null), "data/" + game);
         try {
             Os.setenv("GENESIS_USER_DIR", folder.getPath(), true);      // saves and settings
+            if (upright()) Os.setenv("NHL94_UPRIGHT", "1", true);         // keeps its own widescreen choice
             Os.setenv("NHL94_LAUNCHER", "1", true);                     // the menu says "Quit to launcher"
         } catch (ErrnoException e) { throw new RuntimeException(e); }
         super.onCreate(state);
         if (mLayout == null) return;
+        if (upright()) { setThumbs(new ThumbView(this, getIntent().getIntExtra(TOUCH, ONE_THUMB) == TWO_THUMBS, false, GameActivity::playing), 4 / 3f); return; }
         touch = new TouchControls(this);
         mLayout.addView(touch, new android.widget.RelativeLayout.LayoutParams(-1, -1));
         touch.setShown(!controllerConnected());

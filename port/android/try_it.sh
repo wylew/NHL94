@@ -53,6 +53,29 @@ problems=0
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
 tap 192 103; sleep 6; shot 16-second-start
+
+# One thumb: the phone upright, the picture at the top, and the thumb's space under it. Places are pixels of a 1080 wide screen.
+upright() { shot "$1"; read -r w h <<<"$(python3 -c "
+import struct; d=open('shots/$1.png','rb').read(); print(*struct.unpack('>II', d[16:24]))")"; [ "$h" -gt "$w" ] || { echo "PROBLEM: $1 isn't upright"; problems=1; }; }
+press() { adb shell input tap "$1" "$2"; sleep 1; }
+slide() { adb shell input ${5:-touchscreen} swipe 540 "$1" 540 "$2" "$3"; sleep "$4"; }
+key KEYCODE_BACK; sleep 1; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4
+tap 192 142; tap 300 138; sleep 2; upright 17-one-thumb-chosen
+press 150 675; slide 1800 1400 400 1; upright 18-launcher-by-thumb
+press 540 1700; sleep 8; upright 19-game-upright
+press 150 875; upright 20-menu-upright
+slide 1500 1780 400 1; shot 21-two-steps-down
+slide 500 780 400 1 touchpad; shot 22-two-more-from-a-touchpad
+key KEYCODE_G; shot 23-any-letter-chooses
+key KEYCODE_BACK; press 150 875; slide 1700 1550 300 1; press 540 1700; press 540 1700; sleep 4; upright 24-quit-by-thumb
+adb shell pidof $APP:game && { echo "PROBLEM: the upright game is still running after quitting"; problems=1; }
+adb shell am force-stop $APP; adb shell am start -W -n $APP/.KeyboardCheckActivity; sleep 2
+slide 500 780 300 1 touchpad; key KEYCODE_G; key KEYCODE_SPACE; shot 25-keyboard-check
+# A nearly square screen, like a phone with a keyboard under it, starts out this way by itself.
+adb shell am force-stop $APP; adb shell rm -rf /data/data/$APP/shared_prefs; adb shell wm size 1080x1200; adb shell wm density 400; sleep 3
+adb shell am start -W -n $APP/.StartActivity; sleep 6; upright 26-square-launcher
+slide 1100 1000 200 1; press 540 1050; sleep 8; upright 27-square-game
+adb shell wm size reset; adb shell wm density reset; sleep 2
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }

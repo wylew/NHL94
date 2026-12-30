@@ -93,6 +93,11 @@ static int menu_count(void) { return s_menu ? NASSET : NMAIN; }
 #define NITEMS_MAX (NMAIN > NASSET ? NMAIN : NASSET)
 
 static const char *INI = "nhl94_dev.ini";
+/* A phone held upright (NHL94_UPRIGHT) keeps a widescreen choice of its own, off at first, because there a wide picture is a small one.
+ * This is the choice for the other way up, only kept so that it isn't lost. */
+static int s_other_ws = WS_OFF;
+static Item s_other = { "Wide upright", &s_other_ws, WS_COUNT, WS_NAMES };
+static void hold_upright(void) { s_other.label = MAIN_ITEMS[0].label; s_other_ws = S.ws; MAIN_ITEMS[0].label = "Wide upright"; S.ws = WS_OFF; }
 
 static void settings_save(void)
 {
@@ -102,6 +107,7 @@ static void settings_save(void)
         Item *it = m ? ASSET_ITEMS : MAIN_ITEMS; int n = m ? NASSET : NMAIN;
         for (int i = 0; i < n; i++) if (it[i].value) fprintf(f, "%s=%d\n", it[i].label, *it[i].value);
     }
+    fprintf(f, "%s=%d\n", s_other.label, s_other_ws);
     fclose(f);
 }
 
@@ -114,8 +120,8 @@ static void settings_load(void)
         char *eq = strchr(line, '=');
         if (!eq) continue;
         *eq = 0;
-        for (int m = 0; m < 2; m++) {
-            Item *it = m ? ASSET_ITEMS : MAIN_ITEMS; int n = m ? NASSET : NMAIN;
+        for (int m = 0; m < 3; m++) {
+            Item *it = m == 2 ? &s_other : m ? ASSET_ITEMS : MAIN_ITEMS; int n = m == 2 ? 1 : m ? NASSET : NMAIN;
             for (int i = 0; i < n; i++)
                 if (it[i].value && !strcmp(line, it[i].label)) {
                     int v = atoi(eq + 1);
@@ -177,6 +183,7 @@ void nhl94_dev_frame(void)
     if (!inited) { inited = 1; SDL_AddEventWatch(remember_key, NULL);
                    { const char *dir = getenv("GENESIS_USER_DIR"); if (dir && *dir && chdir(dir)) fprintf(stderr, "[nhl94] can't open %s\n", dir); }
                    if (getenv("NHL94_LAUNCHER")) MAIN_ITEMS[NMAIN - 1].label = "Quit to launcher";
+                   if (getenv("NHL94_UPRIGHT")) hold_upright();
                    settings_load(); apply_side_effects();
                    if (getenv("NHL94_DEV_OPEN")) s_open = 1;
                    if (getenv("NHL94_DEV_ASSETS")) s_menu = 1; }
@@ -1036,6 +1043,11 @@ static void v_scanline_lazy(const GVDP *v, int line, int native_w, uint32_t *out
 /* The frozen picture behind the menu (runner: game_video_frozen_frame) */
 /* ------------------------------------------------------------------ */
 int game_video_menu_open(void) { return s_open; }
+#ifdef __ANDROID__
+/* ThumbView.java asks whether a slide should skate or move through a menu. Pausing counts as a menu. */
+#include <jni.h>
+JNIEXPORT jboolean JNICALL Java_io_github_wylew_nhl94_GameActivity_playing(JNIEnv *env, jclass type) { (void)env; (void)type; return s_rink && !s_open; }
+#endif
 
 /* While the menu is open the game doesn't run. Redraws its last frame with the current settings, so changes show at once. */
 int game_video_frozen_frame(const uint32_t **out, int *w, int *h, int *stride, int *view_w)
