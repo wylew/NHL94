@@ -1,22 +1,37 @@
-# NHL '94, playable
+# NHL '94: the apps
 
-NHL Hockey '94 (Sega Genesis) as a native Linux program: widescreen, smoother animation, and the original game underneath.
+NHL Hockey '94 (Sega Genesis) with widescreen and smoother animation, for Linux and Android.
 
-A launcher converts the code in **your own ROM** into a program on your computer. The game's rules, physics and AI are the original code. Only the drawing is new, and it never writes to the game's memory: `tools/check_unchanged.py` plays the same match with it off and on and compares.
+The game's rules, physics and AI are the original code, from **your own ROM**. Only the drawing is new, and it never writes to the game's memory: `tools/check_unchanged.py` plays the same match with it off and on and compares.
 
-No ROM, and nothing made from one, is in this repo. The finished programs contain converted game code, so don't share your build. Others can make their own.
+No ROM, and nothing made from one, is in this repo.
 
-## Play
+## Linux: the AppImage
 
-Open **`NHL94-Launcher.sh`**, by double-clicking it or from a terminal. Pick your ROM, wait about two minutes the first time, and play.
+One file for any 64-bit PC, with nothing to install or build. It has no game code in it, and runs your ROM directly on the engine's 68000 interpreter.
 
-The build tools it needs, if they're missing:
+- **Get it** from the [front page](../README.md#get-it).
+- Your ROMs, saves and settings go in `NHL94-files`, a folder next to it. Keep the two together, and replace only the AppImage to update.
+- **Coming from the converted build:** copy `port/data` into `NHL94-files` to bring your ROMs, saves and settings. Quick saves made with LB there don't carry over.
+- **Building it yourself:** `appimage/build_appimage.sh`.
 
-- **Bazzite, Silverblue and similar**: nothing to do. It moves itself into a distrobox called `nhl94`, and offers to make one if you don't have it.
-- **Fedora**: `sudo dnf install git cmake ninja-build gcc gcc-c++ SDL2-devel python3`
-- **Ubuntu, Debian**: `sudo apt install git cmake ninja-build gcc g++ libsdl2-dev python3`
+## Android
 
-Everything stays in this folder. `data/` holds your ROMs, saves, settings and the finished games. `build/` and `engine/` can be deleted; they are made again when needed.
+The same thing for phones and handhelds: the launcher, the drawing and the settings are shared. It asks for your ROM on the device and checks it. It needs a 64-bit ARM phone or handheld with Android 7 or later.
+
+- **Get it** from the [front page](../README.md#get-it), unzip it, and open the `.apk` on your device.
+- **Controls:** buttons on the screen, or any controller. The buttons hide when you use a controller, and come back when you touch the screen. The phone's Back button opens and closes the settings menu.
+- **Updating:** builds are signed with a throwaway key, so Android makes you uninstall the old one first, which deletes your saves. To avoid that, make a key once and add it to the repository's secrets, as `NHL94_KEYSTORE_BASE64` and `NHL94_KEYSTORE_PASSWORD`:
+
+  ```
+  keytool -genkeypair -keystore own.keystore -alias nhl94 -keyalg RSA -keysize 3072 -validity 10000 -dname CN=NHL94
+  base64 -w0 own.keystore
+  ```
+
+  Keep `own.keystore` and its password somewhere safe, and never commit them.
+- **Building it yourself:** with the Android SDK and Gradle installed, `./prepare_engine.sh && android/get_sdl.sh && cd android && gradle assembleRelease`.
+- `player/` is what runs a ROM directly. It also builds on Linux: `./prepare_engine.sh && cmake -S player -B build/player && cmake --build build/player`.
+- `android/try_it.sh` walks through the app in an emulator, using a test ROM of our own from `tools/test_rom.py`.
 
 ## Supported ROMs
 
@@ -25,7 +40,7 @@ Everything stays in this folder. `data/` holds your ROMs, saves, settings and th
 | NHL Hockey '94, USA and Europe | 1 MB | `9438F5DD` |
 | NHL 2026 - 94 Edition v5.1W, a community hack with current teams and rosters | 3 MB | `A9A06B92` |
 
-Each needs its own build, because its code is different. To add another, see below.
+To add another to the apps, add its size and CRC32 to `GAMES` in `launcher/launcher.c`, then test it: a hack that moves the game's code may need more work. The converted build needs [more](#how-the-conversion-finds-code).
 
 ## Controls
 
@@ -38,15 +53,15 @@ Each needs its own build, because its code is different. To add another, see bel
 | Save and go back | LB, RB | Shift+F1, F1 |
 | Rewind, save list | Select+R3, Select+RB | F8, F7 |
 
-Quick saves (LB) from a game built by this launcher only work until you close it. In the AppImage and the Android app they keep working. The game's own saves always do.
+Quick saves (LB) keep working after you close the game, except in the [converted build](#the-converted-build). The game's own saves always do.
 
-The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
+The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it from a terminal with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
 
 In the settings menu, the D-pad or left stick moves, A changes and B goes back. **Quit to launcher** is at the bottom of it, and asks you to press twice. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
 
 ## Settings
 
-The same settings are in the launcher and in the game's own menu. They are saved per game, in `data/<game>/nhl94_dev.ini`.
+The same settings are in the launcher and in the game's own menu. They are saved per game, in `data/<game>/nhl94_dev.ini` inside `NHL94-files`.
 
 | In the launcher | In the game | Starts as | |
 |---|---|---|---|
@@ -67,11 +82,25 @@ The same settings are in the launcher and in the game's own menu. They are saved
 
 Addresses that ROM hacks move are read out of the game's own instructions.
 
+## The converted build
+
+The other way to run it on Linux: a launcher converts the code in your ROM into a program for your computer. It uses a little less processor time than the AppImage, but takes two minutes to build, needs build tools, and its quick saves only last until you close the game. The finished programs contain converted game code, so don't share them.
+
+Open **`NHL94-Launcher.sh`**, by double-clicking it or from a terminal. Pick your ROM, wait about two minutes the first time, and play.
+
+The build tools it needs, if they're missing:
+
+- **Bazzite, Silverblue and similar**: nothing to do. It moves itself into a distrobox called `nhl94`, and offers to make one if you don't have it.
+- **Fedora**: `sudo dnf install git cmake ninja-build gcc gcc-c++ SDL2-devel python3`
+- **Ubuntu, Debian**: `sudo apt install git cmake ninja-build gcc g++ libsdl2-dev python3`
+
+Everything stays in this folder. `data/` holds your ROMs, saves, settings and the finished games. `build/` and `engine/` can be deleted; they are made again when needed.
+
 ## How the conversion finds code
 
 The converter follows the game's code from its start, and needs help with functions that are only reached through data. The `.discovery.toml` files in `versions/<rom>/` list those. They are generated from the ROM by `inline_args.py`, `pointer_tables.py` and `indirect_targets.py` in `tools/`. If the log ever says `interior-label miss`, a function is missing from these lists.
 
-To add a ROM: add it to `roms.py` and to `launcher/launcher.c`, make a folder in `versions/` with a `game.toml` and the three generated lists, and if the ROM is bigger than 1 MB, list where its code is in `code_ranges.txt`. Otherwise the converter tries to read its artwork as code.
+To add a ROM to the converted build: add it to `roms.py` and to `launcher/launcher.c`, make a folder in `versions/` with a `game.toml` and the three generated lists, and if the ROM is bigger than 1 MB, list where its code is in `code_ranges.txt`. Otherwise the converter tries to read its artwork as code.
 
 ## Known limits
 
@@ -80,7 +109,7 @@ To add a ROM: add it to `roms.py` and to `launcher/launcher.c`, make a folder in
 - Not tested yet: a full game, season and playoff modes, more than one player.
 - Set `NHL94_RENDER_TEST=1` with widescreen off to compare the drawing with the console's own picture.
 
-## Credits and licence
+## Credits and license
 
 The engine is [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by Matthew Stanley, downloaded by the build script at a fixed version. It is under the PolyForm Noncommercial License, so this port is for **noncommercial use only**. See `ENGINE-LICENSE.md` and `ENGINE-PERMISSIONS.md`. The two `.patch` files are changes to that engine and fall under the same terms:
 
@@ -88,30 +117,3 @@ The engine is [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by
 - `runner-nhl94.patch` lets the sound chip answer in time, and adds hooks for the high-resolution picture and for freezing the game.
 
 The NHL 2026 edition is the work of its own authors in the NHL '94 community. It isn't included here.
-
-## AppImage
-
-One file for any 64-bit PC with Linux, with nothing to install or build. Like the Android app, it has no game code in it and runs your ROM directly.
-
-- **Get it:** open the Actions tab, choose the newest "Linux AppImage" run, and download `NHL94-AppImage` at the bottom (you need to be signed in). Unzip it, allow it to run (in its Properties, or `chmod +x`), and open it.
-- Your ROMs, saves and settings go in `NHL94-files`, a folder next to it. Keep the two together, and replace only the AppImage to update.
-- **Coming from the launcher in this folder:** copy `port/data` into `NHL94-files` to bring your ROMs, saves and settings. Quick saves made with LB there don't carry over.
-- **Building it yourself:** `appimage/build_appimage.sh`.
-
-## Android
-
-The Android app has no game code in it. It asks for your ROM on the phone, checks it, and runs it directly on the engine's 68000 interpreter instead of converting it first, so one app works for both ROMs. Everything else is the same: the launcher, the drawing and the settings. It needs a 64-bit ARM phone or handheld with Android 7 or later.
-
-- **Get it:** GitHub builds it from every change. Open the Actions tab, choose the newest "Android app" run, and download `NHL94-apk` at the bottom (you need to be signed in). Unzip it and open the `.apk` on your phone.
-- **Controls:** buttons on the screen, or any controller. The buttons hide when you use a controller, and come back when you touch the screen. The phone's Back button opens and closes the settings menu.
-- **Updating:** builds are signed with a throwaway key, so Android makes you uninstall the old one first, which deletes your saves. To avoid that, make a key once and add it to the repository's secrets, as `NHL94_KEYSTORE_BASE64` and `NHL94_KEYSTORE_PASSWORD`:
-
-  ```
-  keytool -genkeypair -keystore own.keystore -alias nhl94 -keyalg RSA -keysize 3072 -validity 10000 -dname CN=NHL94
-  base64 -w0 own.keystore
-  ```
-
-  Keep `own.keystore` and its password somewhere safe, and never commit them.
-- **Building it yourself:** with the Android SDK and Gradle installed, `./prepare_engine.sh && android/get_sdl.sh && cd android && gradle assembleRelease`.
-- `player/` is what runs a ROM directly. It also builds on Linux: `./prepare_engine.sh && cmake -S player -B build/player && cmake --build build/player`.
-- `android/try_it.sh` walks through the app in an emulator, using a test ROM of our own from `tools/test_rom.py`.

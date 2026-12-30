@@ -1,20 +1,39 @@
-# NHL '94 widescreen
+# NHL '94
 
-Draws the original NHL Hockey '94 (Sega Genesis) in 16:9 on modern screens.
+The original NHL Hockey '94 (Sega Genesis) on modern screens: widescreen, smoother animation, and controller support, on Linux and Android.
 
-The original game runs untouched in an emulator. Each frame, this code reads the game's memory and draws the match itself, using the art in your own ROM. That gives a full-width rink with stands on both sides, no players vanishing off screen, and sharp whole-number scaling to 1080p.
+It's still the original game. Its rules, physics and AI run from **your own ROM**, and only the drawing is new. The app comes without any games in it.
 
-**You need your own ROM.** None is included, and neither is anything made from it. It must have SHA-1 `7b1489ab501258133bf03e5f0892b77d04312580`.
+## Get it
 
-**To play it, see [`port/`](port/README.md)**: a native Linux build with the widescreen and smoother animation built in. The Python code below is the workshop where the drawing was worked out, and it records videos.
+| | Download | Needs |
+|---|---|---|
+| **Linux** | [AppImage](https://github.com/wylew/NHL94/actions/workflows/appimage.yml?query=branch%3Amain) | A 64-bit PC |
+| **Android** | [APK](https://github.com/wylew/NHL94/actions/workflows/android.yml?query=branch%3Amain) | A 64-bit ARM phone or handheld, Android 7 or later |
 
-## Status
+Sign in to GitHub, open the newest run with a green check, and the download is at the bottom under Artifacts. Unzip it first.
 
-The Python tools are a proof of concept. They record scripted matches to video. The crowd animation, faceoff window, goal and penalty graphics and menus aren't drawn.
+- **Linux:** put the AppImage in a folder of its own, allow it to run (in its Properties, or `chmod +x`), and open it. Your ROMs, saves and settings go in `NHL94-files` next to it.
+- **Android:** open the `.apk` on your device. See [updating](port/README.md#android) before you build up saves.
 
-## Try it
+Then pick your ROM and play. These two work:
 
-Needs Python 3 and ffmpeg.
+| ROM | Size | CRC32 |
+|---|---|---|
+| NHL Hockey '94, USA and Europe | 1 MB | `9438F5DD` |
+| NHL 2026 - 94 Edition v5.1W, a community hack with current teams and rosters | 3 MB | `A9A06B92` |
+
+[Controls, settings and everything else](port/README.md)
+
+## What's here
+
+| Path | What it is |
+|---|---|
+| [`port/`](port/README.md) | The apps, and how they work |
+| `docs/` | Notes on the game: [animation](docs/animation.md), [skating and momentum](docs/skating.md), [memory and formats](docs/widescreen.md) |
+| `nhl94/`, `scripts/` | The Python workshop where the drawing was worked out. It records scripted matches to video |
+
+To use the workshop, with Python 3, ffmpeg and the original '94 ROM:
 
 ```
 pip install -r requirements.txt
@@ -26,17 +45,6 @@ python scripts/check_accuracy.py path/to/nhl94.bin                # compare with
 
 Videos are saved in `out/`, which git ignores.
 
-## What's here
+## Credits and license
 
-| Path | What it does |
-|---|---|
-| `nhl94/rom.py` | Reads tiles, player frames and the rink from the ROM |
-| `nhl94/scene.py` | Draws a match from the game's memory at any size |
-| `nhl94/tween.py` | Makes in-between animation drawings from the original pixels |
-| `nhl94/stick.py` | Swings the stick between drawings |
-| `nhl94/smooth.py` | Shows them in time with the game's animation clock |
-| `nhl94/game.py` | Runs the game and exposes its memory |
-| `docs/widescreen.md` | Addresses and formats, for porting this elsewhere |
-| `docs/animation.md` | How the smoother animation works, and its limits |
-| `docs/skating.md` | How skating, momentum and speed bursts work |
-| `docs/physics94.js` | The movement and shooting rules as runnable code |
+A fan project, with no connection to the NHL, EA or Sega. The apps run on [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by Matthew Stanley, which is for **noncommercial use only**. See its [license](port/ENGINE-LICENSE.md) and [permissions](port/ENGINE-PERMISSIONS.md). The NHL 2026 edition is the work of its own authors in the NHL '94 community, and isn't included.
