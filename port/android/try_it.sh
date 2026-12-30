@@ -16,11 +16,9 @@ adb install -r NHL94.apk
 adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
 adb logcat -c
 adb shell am start -W -n $APP/.LauncherActivity; sleep 8; shot 1-first-start
-tap 440 215; sleep 3; shot 2-file-picker
-key KEYCODE_BACK; sleep 2
 python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
-adb push test.zip /sdcard/Download/test.zip
-tap 440 215; sleep 3; shot 3-file-picker-with-file
+adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
+tap 440 215; sleep 3; shot 2-file-picker
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml shots/picker.xml
 read -r X Y <<<"$(python3 - <<'P'
 import re
@@ -36,14 +34,18 @@ adb shell am start -W -n $APP/.LauncherActivity; sleep 5; shot 5-ready
 tap 400 20; tap 590 100; shot 6-settings
 tap 490 20; shot 7-help
 tap 245 20; tap 150 170; sleep 8; shot 8-game; sleep 1; shot 9-game-later
-adb shell pidof $APP $APP:game
-key KEYCODE_GRAVE; shot 10-menu
-key KEYCODE_BACK; shot 11-menu-closed-by-back
-key KEYCODE_BACK; shot 12-menu-by-back
-key KEYCODE_DPAD_UP; key KEYCODE_ENTER; shot 13-quit-asks; key KEYCODE_ENTER; sleep 4; shot 14-launcher-again
+# The on-screen buttons, placed the way TouchControls.java does. hold x y ms, in its units from the left (or right, when negative) and bottom.
+D=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
+hold() { read -r X Y <<<"$(python3 -c "
+u=min($D/160,$H/360); x,y=$1*u,$2*u; print(int(x if x>=0 else $W+x), int($H-y if y>=0 else -y))")"; adb shell input swipe "$X" "$Y" "$X" "$Y" "$3"; sleep 0.8; }
+hold 68 -29 1; shot 10-menu-by-touch
+hold 102 48 60; hold 102 48 60; shot 11-moved-down
+hold 102 148 60; hold 102 148 60; hold 102 148 60; hold -68 -29 60; shot 12-quit-asks
+key KEYCODE_BACK; shot 13-back-closes-menu
+key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1; sleep 4; shot 14-back-in-the-game-after-home
+key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
 adb shell pidof $APP; adb shell pidof $APP:game && echo "GAME STILL RUNNING"
-tap 150 170; sleep 6; shot 15-second-start
-adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $APP/.LauncherActivity; sleep 4; shot 16-after-home
+tap 150 170; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -E "FATAL|AndroidRuntime|DEBUG  :|SDL/|tombstone" shots/logcat.txt | tail -60

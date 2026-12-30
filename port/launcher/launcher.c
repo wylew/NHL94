@@ -523,7 +523,7 @@ static void draw_play(void)
     box(16, y, 608, 78, PANEL); frame(16, y, 608, 78, GOLD);
     text(30, y + 12, "While you play, open the settings menu:", GOLD, 1);
     if (PHONE) {
-        key_cap(30, y + 32, "Menu"); text(70, y + 32, "at the top of the screen, or", WHITE, 1);
+        key_cap(30, y + 32, "Menu"); text(70, y + 32, "in the top left corner, or", WHITE, 1);
         key_cap(246, y + 32, "Select"); { char t[80]; snprintf(t, sizeof t, "on a controller (%s)", select_name()); text(300, y + 32, t, WHITE, 1); }
         text(30, y + 52, "The game freezes while it's open. You can change widescreen, animation and more there, and", SOFT, 1);
         text(30, y + 65, "quit back to this screen. The buttons on the screen hide when you use a controller.", SOFT, 1);

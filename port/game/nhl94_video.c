@@ -708,7 +708,11 @@ static int menu_lines(char lines[][64])
         else
             snprintf(lines[n++], 64, "%c%s", i == s_sel ? '>' : ' ', items[i].count && s_quit_armed ? "Press again to quit" : items[i].label);
     }
+#ifdef __ANDROID__
+    snprintf(lines[n++], 64, "START/A CHOOSE  MENU/SELECT CLOSE");
+#else
     snprintf(lines[n++], 64, "ESC/B BACK  `/SELECT CLOSE");
+#endif
     return n;
 }
 

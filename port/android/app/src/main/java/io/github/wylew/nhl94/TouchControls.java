@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -27,7 +28,14 @@ class TouchControls extends View {
     private int held, padPointer = -1;
     private boolean shown = true;
 
-    TouchControls(Context context) { super(context); setFocusable(false); }
+    private static final long SHORTEST = 50;
+    private final long[] since = new long[KEYS.length];
+    private final Runnable[] letGo = new Runnable[KEYS.length];
+
+    TouchControls(Context context) {
+        super(context); setFocusable(false);
+        for (int i = 0; i < KEYS.length; i++) { int key = KEYS[i]; letGo[i] = () -> SDLActivity.onNativeKeyUp(key); }
+    }
 
     void setShown(boolean show) {
         if (show == shown) return;
@@ -45,16 +53,16 @@ class TouchControls extends View {
         bx = cx - 76 * unit; by = cy + 36 * unit;
         ax = bx - 78 * unit; ay = by + 22 * unit;
         float top = 12 * unit;
-        menu.set(w / 2f - 78 * unit, top, w / 2f - 6 * unit, top + row);
-        start.set(w / 2f + 6 * unit, top, w / 2f + 78 * unit, top + row);
+        menu.set(30 * unit, top, 106 * unit, top + row);        // in the corners, clear of the game's menu
+        start.set(w - 106 * unit, top, w - 30 * unit, top + row);
     }
 
     private static boolean near(float x, float y, float cx, float cy, float r) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r; }
 
     private int buttonsAt(float x, float y) {
         float reach = buttonR * 1.25f, slop = 10 * dp;
-        if (x > menu.left - slop && x < menu.right + slop / 2 && y < menu.bottom + slop) return MENU;
-        if (x > start.left - slop / 2 && x < start.right + slop && y < start.bottom + slop) return START;
+        if (x > menu.left - slop && x < menu.right + slop && y < menu.bottom + slop) return MENU;
+        if (x > start.left - slop && x < start.right + slop && y < start.bottom + slop) return START;
         return (near(x, y, ax, ay, reach) ? A : 0) | (near(x, y, bx, by, reach) ? B : 0) | (near(x, y, cx, cy, reach) ? C : 0);
     }
 
@@ -85,12 +93,19 @@ class TouchControls extends View {
         return true;
     }
 
+    /** The game looks at its keys once a frame, so even the quickest tap has to last a few. */
+    private void key(int i, boolean down) {
+        removeCallbacks(letGo[i]);
+        long now = SystemClock.uptimeMillis();
+        if (down) { SDLActivity.onNativeKeyDown(KEYS[i]); since[i] = now; }
+        else if (now - since[i] >= SHORTEST) letGo[i].run();
+        else postDelayed(letGo[i], SHORTEST - (now - since[i]));
+    }
+
     private void press(int now) {
         int changed = now ^ held;
         if (changed == 0) return;
-        for (int i = 0; i < KEYS.length; i++) if ((changed >> i & 1) != 0) {
-            if ((now >> i & 1) != 0) SDLActivity.onNativeKeyDown(KEYS[i]); else SDLActivity.onNativeKeyUp(KEYS[i]);
-        }
+        for (int i = 0; i < KEYS.length; i++) if ((changed >> i & 1) != 0) key(i, (now >> i & 1) != 0);
         held = now;
         invalidate();
     }

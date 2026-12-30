@@ -7,7 +7,7 @@
 
     <application android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Game"
         android:appCategory="game" android:hardwareAccelerated="true" android:allowBackup="false">
-        <activity android:name=".LauncherActivity" android:exported="true" android:launchMode="singleTask"
+        <activity android:name=".LauncherActivity" android:exported="true"
             android:screenOrientation="sensorLandscape" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
