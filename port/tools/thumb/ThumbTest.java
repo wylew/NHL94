@@ -57,6 +57,8 @@ public class ThumbTest {
         h.slide(0, 23, 300); for (int i = 0; i < 40; i++) { h.run(16); all |= h.now; }
         h.lift(); check((all & ~Thumb.DOWN) == 0, "menus: only down"); h.script.setLength(0);
         h = new ThumbTest(true); h.thumb.setMenu(true); h.run(100); h.touch(); h.slide(0, 23, 300); h.run(900); h.lift(); h.run(300); steps = h.script.toString().split("HOLD DOWN", -1).length - 1; check(steps == 3, "menus: 23 mm is 3 steps, got " + steps);
+        { Thumb few = new Thumb(MM, true); few.setMenu(true); few.down(0, 0, 0); few.move(0, -13 * MM, 50); few.move(0, -24 * MM, 100); int n = 0, was = 0;
+          for (long k = 100; k < 1500; k += 16) { int b = few.held(k); if (b == Thumb.UP && was == 0) n++; was = b; } check(n == 3, "menus: the same steps from a phone that reports few points, got " + n); }
         check(h.tap() == Thumb.START, "menus: a tap chooses"); h.thumb.key(true, h.t); check(h.run(200) == Thumb.START, "menus: so does a key"); h.thumb.key(false, h.t); check(h.run(200) == 0, "once");
         h = new ThumbTest(false); h.run(100); check(h.tap() == 0, "two thumbs: the skating side has no taps"); h.touch(); h.slide(20, 0, 45); h.lift(); check((h.run(200) & Thumb.C) == 0, "or flicks");
         // a minute of ordinary steering: turns every so often, no lifting. Nothing but the D-pad may come out, and no flicker: on a border it may settle once.

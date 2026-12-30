@@ -63,9 +63,11 @@ final class Thumb {
         farthest = Math.max(farthest, dist(x - startX, y - startY));
         float dx = x - x0, dy = y - y0, d = dist(dx, dy);
         if (menu) {
-            if (d < MENU_STEP) return;
-            steps.add(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
-            x0 = x; y0 = y; return;
+            for (; d >= MENU_STEP; d -= MENU_STEP) {        // what's left over counts towards the next one
+                steps.add(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
+                x0 += dx * MENU_STEP / dist(dx, dy); y0 += dy * MENU_STEP / dist(dx, dy);
+            }
+            return;
         }
         if (d > REACH) { float k = REACH / d; x0 = x - dx * k; y0 = y - dy * k; }      // drag the center along
         if (d > DEAD) way = nearest(dx, dy, way);
