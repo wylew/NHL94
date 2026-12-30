@@ -258,7 +258,8 @@ static void key_cap(int x, int y, const char *s) { int w = width(s) + 7; box(x, 
 enum { XBOX, PLAYSTATION, NINTENDO };
 enum { B_A = SDL_CONTROLLER_BUTTON_A, B_B = SDL_CONTROLLER_BUTTON_B, B_X = SDL_CONTROLLER_BUTTON_X, B_Y = SDL_CONTROLLER_BUTTON_Y,
     B_SELECT = SDL_CONTROLLER_BUTTON_BACK, B_START = SDL_CONTROLLER_BUTTON_START, B_LB = SDL_CONTROLLER_BUTTON_LEFTSHOULDER, B_RB = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, B_DPAD = 100 };
-static int s_pad_on, s_style, s_touch = PHONE; static SDL_GameControllerType s_pad_type;
+static int s_pad_on, s_style, s_touch = PHONE, s_upright;       /* s_upright: a phone with the thumb's space under the picture, which moves a highlight */
+static static SDL_GameControllerType s_pad_type;
 
 static void use_pad(SDL_GameController *c)
 {
@@ -274,7 +275,7 @@ static void use_pad(SDL_GameController *c)
     SDL_ShowCursor(SDL_DISABLE);
 }
 static void use_keys(void) { s_pad_on = 0; s_touch = 0; SDL_ShowCursor(SDL_ENABLE); }
-static void use_mouse(void) { use_keys(); s_touch = PHONE; }        /* on a phone, that's a finger */
+static void use_mouse(void) { use_keys(); s_touch = PHONE && !s_upright; }       /* on a phone, that's a finger */
 static void find_pads(void)
 {
     int any = 0;
@@ -481,7 +482,7 @@ static char *slurp(const char *path)
 }
 static void load_settings(void)
 {
-    const char *touch = getenv("NHL94_TOUCH"); static int asked; if (touch && !asked++) s_set[LEN(s_set) - 1].value = atoi(touch) % 3;        /* LauncherActivity.java keeps this one */
+    const char *touch = getenv("NHL94_TOUCH"); static int asked; if (touch && !asked++) { s_upright = s_set[LEN(s_set) - 1].value = atoi(touch) % 3; if (s_upright) s_touch = 0; }        /* LauncherActivity.java keeps this one */
     for (int g = GAMES_N - 1; g >= 0; g--) for (int i = 0; i < SETTINGS_N; i++) {
         char path[PATH + 64]; Setting *s = &s_set[i]; if (!s->file) continue;
         snprintf(path, sizeof path, "%s/data/%s/%s", s_home, GAMES[g].id, s->file);
@@ -496,7 +497,7 @@ static void load_settings(void)
 }
 static void save_setting(const Setting *s)
 {
-    if (!s->file) { char n[8]; snprintf(n, sizeof n, "%d", s->value); java(s->key, n); return; }
+    if (!s->file) { char n[8]; snprintf(n, sizeof n, "%d", s->value); java(s->key, n); s_upright = s->value; s_touch = PHONE && !s_upright; return; }
     int v = !strcmp(s->key, "volume") ? s->value * 10 : !strcmp(s->key, "window_scale") ? s->value + 1 : s->value;
     for (int g = 0; g < GAMES_N; g++) {
         char path[PATH + 64], dir[PATH + 32];
@@ -682,7 +683,7 @@ static void draw_home(void)
         static const char *const NEED[] = { "Add your own ROM file to play it.", "Your ROM is here. Building it takes about 2 minutes.", "An update is ready to build.", NULL };
         centred(84, 216, 52, GAMES[g].detail, WHITE); centred(84, 216, 62, GAMES[g].more, SOFT);
         if (NEED[s_state[g]]) wrapped(90, 72, 204, NEED[s_state[g]], GOLD, 1);
-        else if (PHONE) wrapped(90, 74, 204, "Select opens settings while you play", CYAN, 1);
+        else if (PHONE) wrapped(90, 74, 204, s_upright ? "MENU under the picture opens settings" : "Select opens settings while you play", CYAN, 1);
         else { snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key"); centred(84, 216, 76, t, CYAN); }
     } else {
         static const char *const ABOUT[] = { "Add a game from your own ROM file.", "Widescreen, animation, sound and more. Changes nothing about how the game plays.", "Buttons, saving, and good things to know.", "See you next period." };
@@ -813,6 +814,7 @@ static void draw_build(void)
 /* What the buttons do right now. */
 static void draw_prompts(void)
 {
+    if (s_upright && !s_pad_on) return;     /* ThumbView.java says how */
     const char *a = NULL, *b = s_page == HOME ? PHONE ? "Leave" : "Quit" : s_page == ROMS && s_browsing ? "Up a folder" : "Back"; int i = s_sel - lead();
     if (s_page == HOME) a = s_sel < GAMES_N ? ((const char *[]){ "Choose the ROM", "Build and play", "Update and play", "Play" })[s_state[s_sel]] : s_sel == TO_QUIT ? "Quit" : "Open";
     else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : PHONE ? "Open" : "Add";

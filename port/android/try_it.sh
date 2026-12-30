@@ -16,6 +16,7 @@ s=min($W/384,$H/216); print(int(($W-384*s)/2+$1*s), int(($H-216*s)/2+$2*s))")"; 
 adb root; sleep 3; adb wait-for-device
 adb install -r NHL94.apk
 adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
+adb shell settings put global hide_error_dialogs 1                      # the emulator's own home screen sometimes hangs
 adb logcat -c
 adb shell am start -W -n $APP/.StartActivity; sleep 8; shot 1-first-start
 python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
