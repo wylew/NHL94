@@ -15,7 +15,7 @@ adb root; sleep 3; adb wait-for-device
 adb install -r NHL94.apk
 adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
 adb logcat -c
-adb shell am start -W -n $APP/.LauncherActivity; sleep 8; shot 1-first-start
+adb shell am start -W -n $APP/.StartActivity; sleep 8; shot 1-first-start
 python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
 tap 440 215; sleep 3; shot 2-file-picker
@@ -34,7 +34,7 @@ adb shell input tap $at; sleep 5; shot 4-not-a-supported-rom
 adb shell am force-stop $APP; key KEYCODE_HOME
 adb shell mkdir -p $FILES/data/nhl94; adb push test.bin $FILES/data/nhl94/rom.bin
 owner=$(adb shell stat -c %u /data/data/$APP); adb shell chown -R "$owner" $FILES/data; adb shell chmod -R 777 $FILES/data
-adb shell am start -W -n $APP/.LauncherActivity; sleep 5; shot 5-ready
+adb shell am start -W -n $APP/.StartActivity; sleep 5; shot 5-ready
 tap 400 20; tap 590 100; shot 6-settings
 tap 490 20; shot 7-help
 tap 245 20; tap 150 170; sleep 8; shot 8-game; sleep 1; shot 9-game-later
