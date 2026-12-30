@@ -46,4 +46,17 @@ adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $APP/.Laun
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -E "FATAL|AndroidRuntime|DEBUG  :|SDL/|tombstone" shots/logcat.txt | tail -60
+# A small contact sheet in the log, for when the pictures can't be downloaded.
+python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
+import base64, glob, io
+from PIL import Image, ImageDraw
+files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0]))
+sheet = Image.new("RGB", (3 * 604, (len(files) + 2) // 3 * 290))
+for i, f in enumerate(files):
+    try: im = Image.open(f).convert("RGB")
+    except Exception: continue
+    im.thumbnail((600, 272)); at = (i % 3 * 604, i // 3 * 290); sheet.paste(im, (at[0], at[1] + 14)); ImageDraw.Draw(sheet).text(at, f"{f} {im.size}", fill="yellow")
+out = io.BytesIO(); sheet.save(out, "JPEG", quality=70); text = base64.b64encode(out.getvalue()).decode()
+print("SHEET BEGIN"); [print(text[i:i + 200]) for i in range(0, len(text), 200)]; print("SHEET END")
+P
 exit 0
