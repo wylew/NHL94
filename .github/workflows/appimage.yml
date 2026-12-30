@@ -3,6 +3,7 @@ name: Linux AppImage
 on:
   push:
     branches: [main, playable]
+    tags: ['v*']
     paths: ['port/**', '.github/workflows/appimage.yml']
   workflow_dispatch:
 permissions:
@@ -25,3 +26,19 @@ jobs:
         with: { name: NHL94-AppImage, path: port/build/NHL94-x86_64.AppImage }
       - name: Try it
         run: port/appimage/try_it.sh
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: NHL94-AppImage }
+      - name: Add it to the release, once android.yml has made one
+        run: until gh release view "$TAG" > /dev/null 2>&1; do sleep 20; done; gh release upload "$TAG" NHL94-x86_64.AppImage --clobber

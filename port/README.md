@@ -19,7 +19,7 @@ One file for any 64-bit PC, with nothing to install or build. It has no game cod
 
 The same thing for phones and handhelds: the launcher, the drawing and the settings are shared. It asks for your ROM on the device and checks it. It needs a 64-bit ARM phone or handheld with Android 7 or later.
 
-- **Get it** from the [front page](../README.md#get-it), unzip it, and open the `.apk` on your device.
+- **Get it** from the [front page](../README.md#get-it) and open the `.apk` on your device.
 - **Controls:** buttons on the screen, or any controller. The buttons hide when you use a controller, and come back when you touch the screen. The phone's Back button opens and closes the settings menu.
 - **Updating:** builds are signed with a throwaway key, so Android makes you uninstall the old one first, which deletes your saves. To avoid that, make a key once and add it to the repository's secrets, as `NHL94_KEYSTORE_BASE64` and `NHL94_KEYSTORE_PASSWORD`:
 
@@ -28,7 +28,8 @@ The same thing for phones and handhelds: the launcher, the drawing and the setti
   base64 -w0 own.keystore
   ```
 
-  Keep `own.keystore` and its password somewhere safe, and never commit them.
+  Keep `own.keystore` and its password somewhere safe, and never commit them. To sign a release that's already out, run its Android workflow again.
+- **Releasing:** push a tag such as `v0.3.0` on `main`. Both workflows build, test and add their file to the release.
 - **Building it yourself:** with the Android SDK and Gradle installed, `./prepare_engine.sh && android/get_sdl.sh && cd android && gradle assembleRelease`.
 - `player/` is what runs a ROM directly. It also builds on Linux: `./prepare_engine.sh && cmake -S player -B build/player && cmake --build build/player`.
 - `android/try_it.sh` walks through the app in an emulator, using a test ROM of our own from `tools/test_rom.py`.

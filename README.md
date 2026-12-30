@@ -8,13 +8,13 @@ It's still the original game. Its rules, physics and AI run from **your own ROM*
 
 | | Download | Needs |
 |---|---|---|
-| **Linux** | [AppImage](https://github.com/wylew/NHL94/actions/workflows/appimage.yml?query=branch%3Amain) | A 64-bit PC |
-| **Android** | [APK](https://github.com/wylew/NHL94/actions/workflows/android.yml?query=branch%3Amain) | A 64-bit ARM phone or handheld, Android 7 or later |
+| **Linux** | [AppImage](https://github.com/wylew/NHL94/releases/latest) | A 64-bit PC |
+| **Android** | [APK](https://github.com/wylew/NHL94/releases/latest) | A 64-bit ARM phone or handheld, Android 7 or later |
 
-Sign in to GitHub, open the newest run with a green check, and the download is at the bottom under Artifacts. Unzip it first.
+Both are on the [latest release](https://github.com/wylew/NHL94/releases/latest), under Assets.
 
 - **Linux:** put the AppImage in a folder of its own, allow it to run (in its Properties, or `chmod +x`), and open it. Your ROMs, saves and settings go in `NHL94-files` next to it.
-- **Android:** open the `.apk` on your device. See [updating](port/README.md#android) before you build up saves.
+- **Android:** open the `.apk` on your device, or add `https://github.com/wylew/NHL94` to Obtainium. See [updating](port/README.md#android) before you build up saves.
 
 Then pick your ROM and play. These two work:
 

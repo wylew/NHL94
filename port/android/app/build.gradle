@@ -12,7 +12,7 @@ android {
         minSdk 24
         targetSdk 35
         versionCode((System.getenv('NHL94_BUILD') ?: '1') as int)
-        versionName "0.1.${System.getenv('NHL94_BUILD') ?: '0'}"
+        versionName((System.getenv('NHL94_TAG') ?: '').replaceFirst('^v', '') ?: "0.1.${System.getenv('NHL94_BUILD') ?: '0'}")     // a release's is its tag
         externalNativeBuild { cmake {
             arguments "-DSDL2_SOURCE=${sdl}", '-DANDROID_STL=c++_static'
             targets 'nhl94', 'launcher', 'SDL2'

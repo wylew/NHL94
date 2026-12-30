@@ -3,6 +3,7 @@ name: Android app
 on:
   push:
     branches: [main, playable]
+    tags: ['v*']        # a tag makes a release
     paths: ['port/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
@@ -14,6 +15,7 @@ jobs:
     env:
       NHL94_ABIS: arm64-v8a,x86_64
       NHL94_BUILD: ${{ github.run_number }}
+      NHL94_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       NHL94_NDK: 27.2.12479018
     steps:
       - uses: actions/checkout@v4
@@ -56,3 +58,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: shots }
+  release:        # running this again after adding a signing key replaces the APK
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: NHL94-apk }
+      - name: Publish
+        run: |
+          mv NHL94.apk "NHL94-${TAG#v}.apk"
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "NHL '94 ${TAG#v}" --notes-file .github/release-notes.md
+          gh release upload "$TAG" "NHL94-${TAG#v}.apk" --clobber
