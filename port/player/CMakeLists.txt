@@ -1,0 +1,48 @@
+# The player: the engine and our drawing, without any of the game's code in it. It runs a supported ROM directly.
+# Used by the Android app. build_linux.sh makes the other kind, with the ROM's code converted into the program.
+cmake_minimum_required(VERSION 3.19)
+project(NHL94Player VERSION 0.1.0 LANGUAGES C CXX)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+get_filename_component(PORT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(RECOMP_ROOT "${PORT}/engine")               # prepare_engine.sh puts it there
+set(RUNNER_ROOT "${RECOMP_ROOT}/runner")
+if(NOT EXISTS "${RECOMP_ROOT}/.ready")
+    message(FATAL_ERROR "Run prepare_engine.sh first")
+endif()
+
+if(ANDROID)
+    set(SDL2_SOURCE "" CACHE PATH "SDL2 source folder")
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${SDL2_SOURCE}" "${CMAKE_BINARY_DIR}/SDL2")
+    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384")
+else()
+    find_package(SDL2 REQUIRED)
+endif()
+
+include("${RECOMP_ROOT}/cmake/GenesisRecompRunner.cmake")
+genesisrecomp_runner_sources(ENGINE_SOURCES TRACE OFF REVERSE_DEBUG OFF)
+file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${PORT}/game/*.c")
+set(SOURCES ${ENGINE_SOURCES} ${GAME_SOURCES} nhl94_interpreted.c)
+if(ANDROID)
+    add_library(nhl94 SHARED ${SOURCES})
+    add_library(launcher SHARED "${PORT}/launcher/launcher.c")
+    target_include_directories(launcher PRIVATE "${PORT}/game")
+    target_link_libraries(launcher PRIVATE SDL2::SDL2 log)
+    target_link_libraries(nhl94 PRIVATE SDL2::SDL2 log m)
+else()
+    add_executable(nhl94 ${SOURCES})
+    target_link_libraries(nhl94 PRIVATE SDL2::SDL2 m)
+endif()
+genesisrecomp_runner_target(nhl94)
+genesisrecomp_native_optimization(nhl94)
+target_compile_definitions(nhl94 PRIVATE
+    INCLUDE_GENERATED_CODE=1 ENABLE_RECOMPILED_CODE=1 OWN_BACKEND=1 NHL94_INTERPRET=1 NHL94_ROM_CRC32=0 NHL94_ROM_SIZE=0)
+target_include_directories(nhl94 PRIVATE
+    "${RUNNER_ROOT}" "${RUNNER_ROOT}/include" "${RUNNER_ROOT}/video" "${RUNNER_ROOT}/external/ymfm/src"
+    "${RUNNER_ROOT}/external/superzazu" "${RUNNER_ROOT}/external/clowncommon" "${RECOMP_ROOT}/recompiler/src" "${PORT}/game")
+set_source_files_properties("${PORT}/game/nhl94_tween.c" PROPERTIES COMPILE_OPTIONS "-O3")

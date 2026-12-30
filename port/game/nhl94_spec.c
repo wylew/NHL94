@@ -75,12 +75,18 @@ static void nhl94_call_vblank(void)
 }
 static void nhl94_call_hblank(void)      { recomp_call_addr(0x015E6Cu); }
 
+#undef NHL94_NAME
+#ifdef NHL94_INTERPRET
+#define NHL94_NAME "NHL '94"        /* runs either ROM */
+#else
+#define NHL94_NAME (NHL94_ROM_CRC32 == 0xA9A06B92u ? "NHL 2026 - 94 Edition" : "NHL Hockey '94")
+#endif
 static void nhl94_frame_pre(uint64_t frame) { (void)frame; nhl94_dev_frame(); }
 
 const GameSpec g_game_spec = {
     .video                 = &nhl94_video,
     .on_frame_pre          = nhl94_frame_pre,
-    .display_name          = NHL94_ROM_CRC32 == 0xA9A06B92u ? "NHL 2026 - 94 Edition" : "NHL Hockey '94",
+    .display_name          = NHL94_NAME,
     .short_name            = "NHL94",
     .expected_rom_crc32    = NHL94_ROM_CRC32,
     .expected_rom_size     = NHL94_ROM_SIZE,

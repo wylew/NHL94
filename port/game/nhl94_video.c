@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* ------------------------------------------------------------------ */
 /* Settings                                                            */
@@ -63,7 +64,7 @@ static struct {
 } S = { WS_16_9, STANDS_CROWD, 1, THEME_ARENA, 1, SM_OFF, AB_DRAWN, 0, LOGO_ORIGINAL, RS_ORIGINAL, PS_ORIGINAL, FLOOR_GRAY };
 
 typedef struct { const char *label; int *value; int count; const char *const *names; } Item;
-/* value == NULL marks a navigation row ("Assets >" / "< Back"). */
+/* value == NULL marks a navigation row ("Assets >" / "< Back"), or with a count of 1, quitting. */
 static Item MAIN_ITEMS[] = {
     { "Widescreen",        &S.ws,                WS_COUNT,     WS_NAMES },
     { "HUD at edges",      &S.hud_edges,         2,            ONOFF },
@@ -72,6 +73,7 @@ static Item MAIN_ITEMS[] = {
     { "Anim in-between",   &S.anim_blend,        AB_COUNT,     ABLEND_NAMES },
     { "Debug info",        &S.info,              2,            ONOFF },
     { "Assets >",          NULL,                 0,            NULL },
+    { "Quit game",         NULL,                 1,            NULL },
 };
 /* Rink elements, toggled one at a time. More elements and 3x art slot in here. */
 static Item ASSET_ITEMS[] = {
@@ -138,11 +140,14 @@ static void apply_side_effects(void)
 /* ------------------------------------------------------------------ */
 /* Developer overlay input (host keyboard, polled once per frame)      */
 /* ------------------------------------------------------------------ */
-static int s_open, s_sel;
+static int s_open, s_sel, s_quit_armed;
 
 /* Shapes the window like the picture, at the chosen size. Leaves fullscreen and maximised windows alone. */
 static void fit_window(void)
 {
+#ifdef __ANDROID__
+    return;         /* always fills the screen */
+#endif
     static int shaped; int w = WS_WIDTHS[S.ws] ? WS_WIDTHS[S.ws] : 320, scale = g_app_config.window_scale;
     if (shaped == w || scale < 1) return;
     for (Uint32 id = 1; id < 16; id++) {
@@ -160,7 +165,10 @@ static void fit_window(void)
 void nhl94_dev_frame(void)
 {
     static int inited;
-    if (!inited) { inited = 1; settings_load(); apply_side_effects();
+    if (!inited) { inited = 1;
+                   { const char *dir = getenv("GENESIS_USER_DIR"); if (dir && *dir && chdir(dir)) fprintf(stderr, "[nhl94] can't open %s\n", dir); }
+                   if (getenv("NHL94_LAUNCHER")) MAIN_ITEMS[NMAIN - 1].label = "Quit to launcher";
+                   settings_load(); apply_side_effects();
                    if (getenv("NHL94_DEV_OPEN")) s_open = 1;
                    if (getenv("NHL94_DEV_ASSETS")) s_menu = 1; }
     fit_window();
@@ -197,7 +205,7 @@ void nhl94_dev_frame(void)
         pad[P_A]      |= SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_A);
     }
 #define PADP(i) (pad[i] && !prev_pad[i])
-    if (PRESSED(SDL_SCANCODE_GRAVE) || PADP(P_TOGGLE)) { s_open = !s_open; s_menu = 0; s_sel = 0; }
+    if (PRESSED(SDL_SCANCODE_GRAVE) || PADP(P_TOGGLE)) { s_open = !s_open; s_menu = 0; s_sel = 0; s_quit_armed = 0; }
     else if (s_open && (PRESSED(SDL_SCANCODE_ESCAPE) || PADP(P_B))) {          /* back, then close */
         if (s_menu) { s_menu = 0; s_sel = 0; } else s_open = 0;
     }
@@ -207,9 +215,12 @@ void nhl94_dev_frame(void)
         if (PRESSED(SDL_SCANCODE_UP) || PADP(P_UP))     s_sel = (s_sel + n - 1) % n;
         if (PRESSED(SDL_SCANCODE_DOWN) || PADP(P_DOWN)) s_sel = (s_sel + 1) % n;
         Item *it = &menu_items()[s_sel];
+        if (it->value || !it->count) s_quit_armed = 0;
         int left = PRESSED(SDL_SCANCODE_LEFT) || PADP(P_LEFT);
         int right = PRESSED(SDL_SCANCODE_RIGHT) || PRESSED(SDL_SCANCODE_RETURN) || PADP(P_RIGHT) || PADP(P_A);
-        if (!it->value) {                          /* navigation row */
+        if (!it->value && it->count) {             /* quitting loses the match, so it takes two presses */
+            if ((PRESSED(SDL_SCANCODE_RETURN) || PADP(P_A)) && s_quit_armed++) { SDL_Event quit = { .type = SDL_QUIT }; SDL_PushEvent(&quit); }
+        } else if (!it->value) {                   /* navigation row */
             if (left || right) { s_menu = !s_menu; s_sel = 0; }
         } else {
             if (left)  { *it->value = (*it->value + it->count - 1) % it->count; changed = 1; }
@@ -695,7 +706,7 @@ static int menu_lines(char lines[][64])
             snprintf(lines[n++], 64, "%c%-*s %s", i == s_sel ? '>' : ' ', lw + 1, items[i].label,
                      items[i].names[*items[i].value]);
         else
-            snprintf(lines[n++], 64, "%c%s", i == s_sel ? '>' : ' ', items[i].label);
+            snprintf(lines[n++], 64, "%c%s", i == s_sel ? '>' : ' ', items[i].count && s_quit_armed ? "Press again to quit" : items[i].label);
     }
     snprintf(lines[n++], 64, "ESC/B BACK  `/SELECT CLOSE");
     return n;

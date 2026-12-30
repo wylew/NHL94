@@ -1,0 +1,46 @@
+name: Android app
+# Builds the app and tries it in an Android emulator. No game code or ROM is involved: the app has none in it.
+on:
+  push:
+    branches: [playable, android]
+    paths: ['port/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NHL94_ABIS: arm64-v8a,x86_64
+      NHL94_BUILD: ${{ github.run_number }}
+      NHL94_NDK: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the engine and SDL
+        run: port/prepare_engine.sh && port/android/get_sdl.sh
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Build
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NHL94_NDK" "cmake;3.31.6" > /dev/null
+          cd port/android && gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/NHL94.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: NHL94-apk, path: NHL94.apk }
+      - name: Allow the emulator to use the hardware
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Try it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash port/android/try_it.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: shots }

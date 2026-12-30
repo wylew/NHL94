@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+def sdl = rootProject.file('SDL')       // get_sdl.sh puts it there
+def key = System.getenv('NHL94_KEYSTORE')
+
+android {
+    namespace 'io.github.wylew.nhl94'
+    compileSdk 35
+    if (System.getenv('NHL94_NDK')) ndkVersion System.getenv('NHL94_NDK')
+    defaultConfig {
+        applicationId 'io.github.wylew.nhl94'
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv('NHL94_BUILD') ?: '1') as int)
+        versionName "0.1.${System.getenv('NHL94_BUILD') ?: '0'}"
+        externalNativeBuild { cmake {
+            arguments "-DSDL2_SOURCE=${sdl}", '-DANDROID_STL=c++_static'
+            targets 'nhl94', 'launcher', 'SDL2'
+        } }
+        // x86_64 is only for testing in an emulator
+        ndk { abiFilters(*(System.getenv('NHL94_ABIS') ?: 'arm64-v8a').split(',')) }
+    }
+    externalNativeBuild { cmake { path file('../../player/CMakeLists.txt') } }
+    sourceSets { main { java.srcDir new File(sdl, 'android-project/app/src/main/java'); assets.srcDir layout.buildDirectory.dir('notices') } }
+    signingConfigs { if (key) own {
+        storeFile file(key); storePassword System.getenv('NHL94_KEYSTORE_PASSWORD'); keyAlias 'nhl94'; keyPassword System.getenv('NHL94_KEYSTORE_PASSWORD')
+    } }
+    buildTypes { release { minifyEnabled false; signingConfig key ? signingConfigs.own : signingConfigs.debug } }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+// The licenses travel with the app.
+tasks.register('notices', Copy) {
+    from rootProject.file('../ENGINE-LICENSE.md'), rootProject.file('../ENGINE-PERMISSIONS.md'), rootProject.file('../engine/THIRD-PARTY-LICENSES.md'), new File(sdl, 'LICENSE.txt')
+    into layout.buildDirectory.dir('notices/licenses')
+}
+preBuild.dependsOn 'notices'

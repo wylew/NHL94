@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Walks through the app on a connected emulator, saving pictures to shots/. The game is a test ROM of our own.
+set -uxo pipefail
+APP=io.github.wylew.nhl94
+FILES=/sdcard/Android/data/$APP/files
+mkdir -p shots
+shot() { adb exec-out screencap -p > "shots/$1.png"; }
+key() { adb shell input keyevent "$1"; sleep 0.7; }
+size=$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+'); H=${size%x*}; W=${size#*x}      # landscape
+# The launcher is 640x360, centred. tap x y taps there.
+tap() { read -r X Y <<<"$(python3 -c "
+s=min($W/640,$H/360); print(int(($W-640*s)/2+$1*s), int(($H-360*s)/2+$2*s))")"; adb shell input tap "$X" "$Y"; sleep 1.5; }
+
+adb root; sleep 3; adb wait-for-device
+adb install -r NHL94.apk
+adb logcat -c
+adb shell am start -W -n $APP/.LauncherActivity; sleep 8; shot 1-first-start
+tap 440 215; sleep 3; shot 2-file-picker
+key KEYCODE_BACK; sleep 2
+python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
+adb push test.zip /sdcard/Download/test.zip
+tap 440 215; sleep 3; shot 3-file-picker-with-file
+adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml shots/picker.xml
+read -r X Y <<<"$(python3 - <<'P'
+import re
+t = open("shots/picker.xml").read(); m = re.search(r'text="test.zip"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
+print(*((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else (10, 10))
+P
+)"
+adb shell input tap "$X" "$Y"; sleep 4; shot 4-not-a-supported-rom
+adb shell am force-stop $APP
+adb shell mkdir -p $FILES/data/nhl94; adb push test.bin $FILES/data/nhl94/rom.bin
+owner=$(adb shell stat -c %u /data/data/$APP); adb shell chown -R "$owner" $FILES/data; adb shell chmod -R 777 $FILES/data
+adb shell am start -W -n $APP/.LauncherActivity; sleep 5; shot 5-ready
+tap 400 20; tap 590 100; shot 6-settings
+tap 490 20; shot 7-help
+tap 245 20; tap 150 170; sleep 8; shot 8-game; sleep 1; shot 9-game-later
+adb shell pidof $APP $APP:game
+key KEYCODE_GRAVE; shot 10-menu
+key KEYCODE_BACK; shot 11-menu-closed-by-back
+key KEYCODE_BACK; shot 12-menu-by-back
+key KEYCODE_DPAD_UP; key KEYCODE_ENTER; shot 13-quit-asks; key KEYCODE_ENTER; sleep 4; shot 14-launcher-again
+adb shell pidof $APP; adb shell pidof $APP:game && echo "GAME STILL RUNNING"
+tap 150 170; sleep 6; shot 15-second-start
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $APP/.LauncherActivity; sleep 4; shot 16-after-home
+adb shell ls -laR $FILES > shots/files.txt
+adb logcat -d > shots/logcat.txt
+grep -E "FATAL|AndroidRuntime|DEBUG  :|SDL/|tombstone" shots/logcat.txt | tail -60
+exit 0

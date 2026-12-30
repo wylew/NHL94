@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A puck and the blade of a stick, in blocky pixels. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="54" android:viewportHeight="54">
+    <path android:fillColor="#7A4A22" android:pathData="M35,12h4v3h-1v3h-1v3h-1v3h-1v3h-1v3h-1v3h-1v3h-4v-3h1v-3h1v-3h1v-3h1v-3h1v-3h1v-3h1z" />
+    <path android:fillColor="#0D1222" android:pathData="M18,35h14v4h-14z M16,36h2v3h-2z" />
+    <path android:fillColor="#F0F6FF" android:pathData="M20,36h2v2h-2z M24,36h2v2h-2z" />
+    <path android:fillColor="#0D1222" android:pathData="M16,27h9v1h2v1h1v4h-1v1h-2v1h-9v-1h-2v-1h-1v-4h1v-1h2z" />
+    <path android:fillColor="#4A5878" android:pathData="M16,27h9v1h2v1h-2v1h-9v-1h-2v-1h2z" />
+</vector>
