@@ -19,15 +19,19 @@ adb shell am start -W -n $APP/.LauncherActivity; sleep 8; shot 1-first-start
 python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
 tap 440 215; sleep 3; shot 2-file-picker
-adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml shots/picker.xml
-read -r X Y <<<"$(python3 - <<'P'
+for attempt in 1 2 3 4 5 6; do      # new files take a moment to be listed
+  adb shell uiautomator dump /data/local/tmp/ui.xml; adb pull /data/local/tmp/ui.xml shots/picker.xml
+  at="$(python3 - <<'P'
 import re
 t = open("shots/picker.xml").read(); m = re.search(r'text="test.zip"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
-print(*((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else (10, 10))
+if m: print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2)
 P
 )"
-adb shell input tap "$X" "$Y"; sleep 4; shot 4-not-a-supported-rom
-adb shell am force-stop $APP
+  [ -n "$at" ] && break; sleep 4
+done
+shot 3-file-listed
+adb shell input tap $at; sleep 5; shot 4-not-a-supported-rom
+adb shell am force-stop $APP; key KEYCODE_HOME
 adb shell mkdir -p $FILES/data/nhl94; adb push test.bin $FILES/data/nhl94/rom.bin
 owner=$(adb shell stat -c %u /data/data/$APP); adb shell chown -R "$owner" $FILES/data; adb shell chmod -R 777 $FILES/data
 adb shell am start -W -n $APP/.LauncherActivity; sleep 5; shot 5-ready
