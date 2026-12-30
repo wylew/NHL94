@@ -18,7 +18,7 @@ It's still the original game. Its rules, physics and AI run from **your own ROM*
 - **Widescreen:** 16:9, 21:9 or the full width of the rink. You see more ice, benches and crowd, and nothing is stretched. The menus and the scoreboard fill the screen too.
 - **Smoother animation:** newly drawn in-between frames for the skaters. There's also an optional mode for 120 Hz and faster screens.
 - **No flicker:** the console could only draw so many players side by side. That limit is gone.
-- **Controllers:** everything works with one, including the launcher and the settings. Android has buttons on the screen as well.
+- **Controllers:** everything works with one, including the launcher and the settings. Plug in a second to play together or head to head. Android has buttons on the screen as well.
 - **The same game underneath:** nothing new ever writes to the game's memory, so it plays exactly as it did.
 
 Widescreen, the new animation and the flicker fix can each be turned off in the settings, even in the middle of a match.

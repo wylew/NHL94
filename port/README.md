@@ -54,6 +54,8 @@ To add another to the apps, add its size and CRC32 to `GAMES` in `launcher/launc
 | Save and go back | LB, RB | Shift+F1, F1 |
 | Rewind, save list | Select+R3, Select+RB | F8, F7 |
 
+**Two players:** connect two controllers. The first is player 1 and the second is player 2, with the same buttons. Then set Players to one of the Two choices on the game's setup screen. Only player 1 can make quick saves.
+
 Quick saves (LB) keep working after you close the game, except in the [converted build](#the-converted-build). The game's own saves always do.
 
 The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it from a terminal with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.

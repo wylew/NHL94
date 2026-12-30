@@ -28,7 +28,7 @@ index 1290d52..52ef692 100644
              trap_depth++;
          else if (ins.mnemonic == MN_RTE && trap_depth > 0)
 diff --git a/runner/main.c b/runner/main.c
-index 60a0cce..b7f0954 100644
+index 60a0cce..dfc0bbe 100644
 --- a/runner/main.c
 +++ b/runner/main.c
 @@ -1244,8 +1244,34 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
@@ -89,7 +89,17 @@ index 60a0cce..b7f0954 100644
      FILE *sf = fopen(resolved, "rb");
      if (!sf) {
          fprintf(stderr, "[LOAD] empty/missing %s\n", resolved);
-@@ -3566,7 +3601,7 @@ session_begin:;
+@@ -2661,6 +2696,9 @@ int main(int argc, char *argv[])
+                 g_game_spec.video_default);
+     app_config_defaults();
+     app_config_load(settings_ini);   /* also seeds g_input_map controller bindings */
++    /* A second controller is player 2. The engine leaves that off until its own launcher turns it on, and saves it as off too.
++     * Without a second controller nothing is plugged into port 2, as before. */
++    if (g_input_map.p[1].device == INPUT_DEV_NONE) g_input_map.p[1].device = INPUT_DEV_GAMEPAD;
+     if (g_game_spec.load_settings) g_game_spec.load_settings(settings_ini);
+ #if GENESIS_HAS_RECOMP_NET && RECOMP_LAUNCHER
+     {
+@@ -3566,7 +3604,7 @@ session_begin:;
                      overlay_request = 1; continue;
                  }
  #if !RECOMP_LAUNCHER
@@ -98,7 +108,7 @@ index 60a0cce..b7f0954 100644
  #endif
  
                  /* Fullscreen toggle: F11, Alt+Enter, or Cmd/Ctrl+F.
-@@ -3684,7 +3719,7 @@ session_begin:;
+@@ -3684,7 +3722,7 @@ session_begin:;
          /* Tab OR controller Back = hold for turbo */
          { const Uint8 *ks = SDL_GetKeyboardState(NULL);
            int held = !input_gameplay_blocked() &&
@@ -107,7 +117,7 @@ index 60a0cce..b7f0954 100644
            turbo = held ? 1 : (start_turbo ? 1 : 0);
            if (runtime_measure_frames) turbo = 0;
  #if GENESIS_HAS_RECOMP_NET
-@@ -3692,6 +3727,33 @@ session_begin:;
+@@ -3692,6 +3730,33 @@ session_begin:;
  #endif
            audio_set_playback_enabled(!turbo); }
  
@@ -141,7 +151,7 @@ index 60a0cce..b7f0954 100644
  #if GENESIS_HAS_RECOMP_NET
          if (genesis_netplay_active()) {
              uint32_t desync_tick = 0, local_hash = 0, remote_hash = 0;
-@@ -4144,6 +4206,23 @@ session_begin:;
+@@ -4144,6 +4209,23 @@ session_begin:;
                      frame_texture=enhanced;SDL_QueryTexture(enhanced,NULL,NULL,&src.w,&src.h);src.x=src.y=0;}
              }gvdp_hd_release(job);}
          }
