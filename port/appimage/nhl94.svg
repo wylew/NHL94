@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 54 54" shape-rendering="crispEdges">
+  <!-- Ice, blue lines and the red line, with a stick and a puck, in blocky pixels. The same as the Android icon. -->
+  <clipPath id="c"><rect width="54" height="54" rx="9"/></clipPath>
+  <g clip-path="url(#c)">
+    <path fill="#C8E8F6" d="M0,0h54v54h-54z"/><path fill="#E8F6FF" d="M8,15h8v1h-8zM36,39h9v1h-9zM6,40h5v1h-5zM41,16h5v1h-5z"/>
+    <path fill="#E23E42" d="M0,25h54v4h-54z"/><path fill="#427EE8" d="M0,8h54v3h-54zM0,43h54v3h-54z"/>
+    <path fill="#7A4A22" d="M35,12h4v3h-1v3h-1v3h-1v3h-1v3h-1v3h-1v3h-1v3h-4v-3h1v-3h1v-3h1v-3h1v-3h1v-3h1v-3h1z"/>
+    <path fill="#0D1222" d="M18,35h14v4h-14zM16,36h2v3h-2zM16,27h9v1h2v1h1v4h-1v1h-2v1h-9v-1h-2v-1h-1v-4h1v-1h2z"/>
+    <path fill="#F0F6FF" d="M20,36h2v2h-2zM24,36h2v2h-2z"/><path fill="#4A5878" d="M16,27h9v1h2v1h-2v1h-9v-1h-2v-1h2z"/>
+  </g>
+</svg>

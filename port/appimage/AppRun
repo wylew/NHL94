@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the launcher. ROMs, saves and settings go in a folder next to the AppImage, or in your home folder if it can't be written there.
+HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="$HERE"
+FILES="$(dirname "${APPIMAGE:-$HERE}")/NHL94-files"
+mkdir -p "$FILES" 2>/dev/null && [ -w "$FILES" ] || { FILES="${XDG_DATA_HOME:-$HOME/.local/share}/NHL94-files"; mkdir -p "$FILES" || exit 1; }
+export NHL94_PLAYER="$HERE/usr/bin/nhl94"
+exec "$HERE/usr/bin/launcher" "$FILES"

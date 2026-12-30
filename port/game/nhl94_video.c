@@ -960,14 +960,8 @@ int game_video_hires_frame(const uint32_t *native, int w, int h, int stride,
 /* ------------------------------------------------------------------ */
 /* GameVideo                                                           */
 /* ------------------------------------------------------------------ */
-static int v_configure(const char *mode)
-{
-    if (!mode || !strcmp(mode, "off")) S.ws = WS_OFF;
-    else if (!strcmp(mode, "16:9") || !strcmp(mode, "fit")) S.ws = WS_16_9;
-    else if (!strcmp(mode, "21:9")) S.ws = WS_21_9;
-    else return 0;
-    return 1;
-}
+/* The engine has a widescreen switch of its own, off by default. Ours is in the menu and the launcher, so that one is ignored. */
+static int v_configure(const char *mode) { (void)mode; return 1; }
 static int v_enabled(void) { return S.ws != WS_OFF; }
 static int v_width(int dw, int dh, int nw, int nh)
 {

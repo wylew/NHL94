@@ -1,6 +1,7 @@
 /* launcher.c: pick a ROM, build it, change settings, play. One file, SDL2 only.
  * NHL94-Launcher.sh compiles and starts it. The first argument is the folder everything lives in.
- * It's also the first screen of the Android app (PHONE), where nothing is built: the app runs the ROM directly. */
+ * It's also the first screen of the Android app (PHONE) and the AppImage (NHL94_PLAYER names the program that plays),
+ * where nothing is built: both run the ROM directly. */
 #include <SDL.h>
 #include <ctype.h>
 #include <dirent.h>
@@ -34,6 +35,9 @@ static void java(const char *method, const char *text)
 #endif
 static void java(const char *method, const char *text) { fprintf(stderr, "java: %s(%s)\n", method, text); }
 #endif
+
+static const char *s_player;                 /* the AppImage's player */
+#define READY_MADE (PHONE || s_player)      /* nothing to build */
 
 #define W 640
 #define H 360
@@ -306,7 +310,7 @@ static void check_games(void)
         char path[PATH + 64], cmd[PATH * 2];
         snprintf(path, sizeof path, "%s/data/%s/rom.bin", s_home, GAMES[g].id);
         if (access(path, R_OK)) { s_state[g] = NO_ROM; continue; }
-        if (PHONE) { s_state[g] = READY; continue; }
+        if (READY_MADE) { s_state[g] = READY; continue; }
         snprintf(path, sizeof path, "%s/data/%s/NHL94", s_home, GAMES[g].id);
         if (access(path, X_OK)) { s_state[g] = NOT_BUILT; continue; }
         snprintf(cmd, sizeof cmd, "./build_linux.sh --check %s", GAMES[g].id);
@@ -401,7 +405,7 @@ static float s_progress; static char s_step[120], s_tail[6][100], s_line[2048]; 
 
 static void note(const char *s, C c) { snprintf(s_note, sizeof s_note, "%s", s); s_note_colour = c; }
 
-/* On a phone there's nothing to build. Keeps a copy of the ROM. */
+/* When there's nothing to build. Keeps a copy of the ROM. */
 static void add_rom(int g, const char *rom)
 {
     char dir[PATH + 32], to[PATH + 64], buf[65536], t[160]; size_t n; int fine = 0;
@@ -411,14 +415,14 @@ static void add_rom(int g, const char *rom)
     if (out) { fine = 1; while ((n = fread(buf, 1, sizeof buf, in)) > 0) fine &= fwrite(buf, 1, n, out) == n; fine &= !fclose(out); }
     if (in) fclose(in);
     if (fine && crc_file(to) == GAMES[g].crc) { snprintf(buf, sizeof buf, "%s/rom.bin", dir); fine = !rename(to, buf); } else { fine = 0; unlink(to); }
-    snprintf(t, sizeof t, fine ? "%s is ready to play." : "%s couldn't be copied. Is the phone's storage full?", GAMES[g].name);
+    snprintf(t, sizeof t, fine ? "%s is ready to play." : "%s couldn't be copied. Is the storage full?", GAMES[g].name);
     note(t, fine ? GREEN : RED); check_games();
 }
 
 static void start_build(int g, const char *rom, int then_play)
 {
     int fd[2]; char own[PATH + 64], log[PATH + 32];
-    if (PHONE) { add_rom(g, rom); return; }
+    if (READY_MADE) { add_rom(g, rom); return; }
     if (s_job || pipe(fd)) return;
     if (!rom) { snprintf(own, sizeof own, "%s/data/%s/rom.bin", s_home, GAMES[g].id); rom = own; }
     s_job = fork();
@@ -479,6 +483,10 @@ static void play(int g)
         if (chdir(dir)) _exit(1);
         int log = open("game.log", O_WRONLY | O_CREAT | O_TRUNC, 0644); dup2(log, 1); dup2(log, 2);
         setenv("NHL94_LAUNCHER", "1", 1);      /* its menu says "Quit to launcher" */
+        if (s_player) {
+            char rom[PATH + 48]; snprintf(rom, sizeof rom, "%s/rom.bin", dir);
+            setenv("GENESIS_USER_DIR", dir, 1); execl(s_player, s_player, rom, "--no-launcher", (char *)NULL); _exit(127);
+        }
         execl("./NHL94", "./NHL94", "rom.bin", "--no-launcher", (char *)NULL); _exit(127);
     }
     if (p < 0) return;
@@ -627,8 +635,13 @@ static void draw_help(void)
     box(16, 186, 608, 90, PANEL); frame(16, 186, 608, 90, LINE); text(28, 196, "Good to know", ICE, 1);
     { char t[128]; snprintf(t, sizeof t, "Select or ` opens the menu, where you can also quit. %s saves your place, %s goes back to it.", shoulder(B_LB), shoulder(B_RB)); text(28, 213, t, SOFT, 1); }
     text(28, 227, "Changing settings never changes how the game plays. Rules, physics and AI are the original code.", SOFT, 1);
-    text(28, 241, "ROMs, saves and settings stay in this folder, under data. Copy that folder to back them up.", SOFT, 1);
-    text(28, 255, "The finished games are made from your ROMs, so keep them to yourself.", SOFT, 1);
+    if (s_player) {
+        text(28, 241, "ROMs, saves and settings are in the NHL94-files folder next to this app. Keep the two together.", SOFT, 1);
+        text(28, 255, "Runs on segagenesisrecomp by Matthew Stanley, free for noncommercial use only.", DIM, 1);
+    } else {
+        text(28, 241, "ROMs, saves and settings stay in this folder, under data. Copy that folder to back them up.", SOFT, 1);
+        text(28, 255, "The finished games are made from your ROMs, so keep them to yourself.", SOFT, 1);
+    }
     button(16, 284, 330, "Add the launcher to the applications menu", ICE, ID_MENU_ADD);
 }
 
@@ -707,13 +720,22 @@ static void use_rom(const char *path)
 }
 static void add_to_menu(void)
 {
+    char run[PATH + 32], icon[PATH + 32] = "applications-games"; const char *image = getenv("APPIMAGE"), *files = getenv("APPDIR");
+    snprintf(run, sizeof run, "%s/NHL94-Launcher.sh", s_home);
+    if (image && files) {       /* the icon has to outlive the AppImage's own files, which are only there while it runs */
+        char from[PATH + 32], buf[8192]; size_t n = 0;
+        snprintf(run, sizeof run, "%s", image); snprintf(from, sizeof from, "%s/nhl94.svg", files);
+        FILE *in = fopen(from, "r"); if (in) { n = fread(buf, 1, sizeof buf, in); fclose(in); }
+        snprintf(icon, sizeof icon, "%s/icon.svg", s_home); FILE *out = n ? fopen(icon, "w") : NULL;
+        if (out) { fwrite(buf, 1, n, out); fclose(out); } else strcpy(icon, "applications-games");
+    }
     char dir[PATH], path[PATH + 32]; const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
     if (data && *data) snprintf(dir, sizeof dir, "%s/applications", data); else snprintf(dir, sizeof dir, "%s/.local/share/applications", home ? home : "");
     for (char *p = dir + 1; *p; p++) if (*p == '/') { *p = 0; mkdir(dir, 0755); *p = '/'; }
     mkdir(dir, 0755); snprintf(path, sizeof path, "%s/nhl94-launcher.desktop", dir);
     FILE *f = fopen(path, "w");
     if (!f) { note("The applications menu couldn't be changed.", RED); return; }
-    fprintf(f, "[Desktop Entry]\nType=Application\nName=NHL '94\nComment=Play NHL Hockey '94 and the 2026 edition\nExec=\"%s/NHL94-Launcher.sh\"\nPath=%s\nIcon=applications-games\nCategories=Game;SportsGame;\nTerminal=false\n", s_home, s_home);
+    fprintf(f, "[Desktop Entry]\nType=Application\nName=NHL '94\nComment=Play NHL Hockey '94 and the 2026 edition\nExec=\"%s\"\nPath=%s\nIcon=%s\nCategories=Game;SportsGame;\nTerminal=false\n", run, s_home, icon);
     fclose(f); note("Added. Look for NHL '94 in your applications menu.", GREEN);
 }
 static void change(int i, int by)
@@ -859,6 +881,8 @@ int main(int argc, char **argv)
     if (!files) return 1;
     argc = 2; argv = args;
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#else
+    s_player = getenv("NHL94_PLAYER"); if (s_player && !*s_player) s_player = NULL;
 #endif
     if (argc < 2 || !realpath(argv[1], s_home) || chdir(s_home)) { fprintf(stderr, "Start this with NHL94-Launcher.sh\n"); return 1; }
     mkdir("data", 0755);

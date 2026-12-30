@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=NHL '94
+Comment=Play NHL Hockey '94 and the 2026 edition from your own ROM
+Exec=AppRun
+Icon=nhl94
+Categories=Game;SportsGame;
+Terminal=false

@@ -1,0 +1,27 @@
+name: Linux AppImage
+# Builds the AppImage on an older system, so it runs on most, and tries it with a test ROM of our own. No game code or ROM is involved.
+on:
+  push:
+    branches: [playable]
+    paths: ['port/**', '.github/workflows/appimage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what SDL needs to support every screen and sound system
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build desktop-file-utils libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgles-dev libdecor-0-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libdbus-1-dev libudev-dev xvfb imagemagick
+      - name: Build
+        run: port/appimage/build_appimage.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: NHL94-AppImage, path: port/build/NHL94-x86_64.AppImage }
+      - name: Try it
+        run: port/appimage/try_it.sh

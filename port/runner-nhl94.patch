@@ -28,13 +28,33 @@ index 1290d52..52ef692 100644
              trap_depth++;
          else if (ins.mnemonic == MN_RTE && trap_depth > 0)
 diff --git a/runner/main.c b/runner/main.c
-index 60a0cce..645dfe1 100644
+index 60a0cce..b7f0954 100644
 --- a/runner/main.c
 +++ b/runner/main.c
-@@ -1246,6 +1246,14 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
+@@ -1244,8 +1244,34 @@ static const char *resolve_runner_path(const char *path, char *buf, size_t buf_l
+  * the glue state. GROWNS2 used the declown-headers machine
+  * layout (superzazu z80 embedded in g_machine, no side ext blob); GROWNS1
   * and GROWNS2 saves are rejected with a clear message rather than misloaded. */
++#ifdef NHL94_INTERPRET
++static const char OWN_SAVE_MAGIC[8] = "GROWNS3I";      /* only these can be continued after a restart */
++#else
  static const char OWN_SAVE_MAGIC[8] = "GROWNS3\0";
++#endif
  #include "host_state.h"
++#include "genesis_runtime.h"
++#ifndef NHL94_INTERPRET
++/* Converted code keeps its place on the program's own stack, which a save file can't hold. So these builds only load
++ * saves made since they were started; loading an older one would scramble the game. */
++static char s_saved_now[16][512];
++static int saved_since_start(const char *path, int remember)
++{
++    for (int i = 0; i < 16; i++) {
++        if (!strcmp(s_saved_now[i], path)) return 1;
++        if (!s_saved_now[i][0]) { if (remember) snprintf(s_saved_now[i], sizeof s_saved_now[i], "%s", path); return remember; }
++    }
++    return 0;
++}
++#endif
 +/* Optional game hook: return 1 and a w x h ARGB frame to present instead of
 + * the native image this frame (weak: games without it link unchanged). */
 +extern int game_video_hires_frame(const uint32_t *native,int w,int h,int stride,
@@ -46,7 +66,30 @@ index 60a0cce..645dfe1 100644
  
  int runner_save_state_file(const char *path)
  {
-@@ -3566,7 +3574,7 @@ session_begin:;
+@@ -1277,6 +1303,9 @@ int runner_save_state_file(const char *path)
+     ok = ok && !ferror(sf);
+     fclose(sf);
+ 
++#ifndef NHL94_INTERPRET
++    if (ok) saved_since_start(resolved, 1);
++#endif
+     if (ok)
+         fprintf(stderr, "[SAVE] saved %s\n", resolved);
+     else
+@@ -1301,6 +1330,12 @@ int runner_load_state_file(const char *path)
+         }
+         return ok;
+     }
++#ifndef NHL94_INTERPRET
++    if (!saved_since_start(resolved, 0)) {
++        fprintf(stderr, "[LOAD] %s is from before this start; builds with converted code can't use it\n", resolved);
++        return 0;
++    }
++#endif
+     FILE *sf = fopen(resolved, "rb");
+     if (!sf) {
+         fprintf(stderr, "[LOAD] empty/missing %s\n", resolved);
+@@ -3566,7 +3601,7 @@ session_begin:;
                      overlay_request = 1; continue;
                  }
  #if !RECOMP_LAUNCHER
@@ -55,7 +98,7 @@ index 60a0cce..645dfe1 100644
  #endif
  
                  /* Fullscreen toggle: F11, Alt+Enter, or Cmd/Ctrl+F.
-@@ -3684,7 +3692,7 @@ session_begin:;
+@@ -3684,7 +3719,7 @@ session_begin:;
          /* Tab OR controller Back = hold for turbo */
          { const Uint8 *ks = SDL_GetKeyboardState(NULL);
            int held = !input_gameplay_blocked() &&
@@ -64,7 +107,7 @@ index 60a0cce..645dfe1 100644
            turbo = held ? 1 : (start_turbo ? 1 : 0);
            if (runtime_measure_frames) turbo = 0;
  #if GENESIS_HAS_RECOMP_NET
-@@ -3692,6 +3700,33 @@ session_begin:;
+@@ -3692,6 +3727,33 @@ session_begin:;
  #endif
            audio_set_playback_enabled(!turbo); }
  
@@ -98,7 +141,7 @@ index 60a0cce..645dfe1 100644
  #if GENESIS_HAS_RECOMP_NET
          if (genesis_netplay_active()) {
              uint32_t desync_tick = 0, local_hash = 0, remote_hash = 0;
-@@ -4144,6 +4179,23 @@ session_begin:;
+@@ -4144,6 +4206,23 @@ session_begin:;
                      frame_texture=enhanced;SDL_QueryTexture(enhanced,NULL,NULL,&src.w,&src.h);src.x=src.y=0;}
              }gvdp_hd_release(job);}
          }

@@ -38,6 +38,8 @@ Each needs its own build, because its code is different. To add another, see bel
 | Save and go back | LB, RB | Shift+F1, F1 |
 | Rewind, save list | Select+R3, Select+RB | F8, F7 |
 
+Quick saves (LB) from a game built by this launcher only work until you close it. In the AppImage and the Android app they keep working. The game's own saves always do.
+
 The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
 
 In the settings menu, the D-pad or left stick moves, A changes and B goes back. **Quit to launcher** is at the bottom of it, and asks you to press twice. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
@@ -86,6 +88,15 @@ The engine is [segagenesisrecomp](https://github.com/mstan/segagenesisrecomp) by
 - `runner-nhl94.patch` lets the sound chip answer in time, and adds hooks for the high-resolution picture and for freezing the game.
 
 The NHL 2026 edition is the work of its own authors in the NHL '94 community. It isn't included here.
+
+## AppImage
+
+One file for any 64-bit PC with Linux, with nothing to install or build. Like the Android app, it has no game code in it and runs your ROM directly.
+
+- **Get it:** open the Actions tab, choose the newest "Linux AppImage" run, and download `NHL94-AppImage` at the bottom (you need to be signed in). Unzip it, allow it to run (in its Properties, or `chmod +x`), and open it.
+- Your ROMs, saves and settings go in `NHL94-files`, a folder next to it. Keep the two together, and replace only the AppImage to update.
+- **Coming from the launcher in this folder:** copy `port/data` into `NHL94-files` to bring your ROMs, saves and settings. Quick saves made with LB there don't carry over.
+- **Building it yourself:** `appimage/build_appimage.sh`.
 
 ## Android
 
