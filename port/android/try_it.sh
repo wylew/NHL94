@@ -80,6 +80,8 @@ slide 500 780 300 1 touchpad; key KEYCODE_G; key KEYCODE_SPACE; shot 25-keyboard
 adb shell am force-stop $APP; adb shell rm -rf /data/data/$APP/shared_prefs; adb shell wm size 1080x1200; adb shell wm density 400; sleep 3
 adb shell am start -W -n $APP/.StartActivity; sleep 6; upright 26-square-launcher
 slide 1100 1000 200 1; press 540 1050; sleep 8; opened 27; upright 27-square-game
+python3 -c "
+from PIL import Image; im=Image.open('shots/27-square-game.png').convert('RGB'); a,b=im.getpixel((4,im.height-60)),im.getpixel((im.width//2,im.height-20)); print(a,b); raise SystemExit(a!=b)" || { echo "PROBLEM: the square screen isn't filled"; problems=1; }
 adb shell wm size reset; adb shell wm density reset; sleep 2
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt

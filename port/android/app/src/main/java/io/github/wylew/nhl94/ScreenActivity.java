@@ -26,9 +26,9 @@ abstract class ScreenActivity extends SDLActivity {
     /** A nearly square screen has a keyboard under it. */
     static boolean square(Activity a) { DisplayMetrics m = screen(a); return Math.max(m.widthPixels, m.heightPixels) < 1.35f * Math.min(m.widthPixels, m.heightPixels); }
     /** Upright, or for buttons sideways. SDL won't draw a wide picture if it's told plain portrait, and Android puts black bars
-     *  beside an app that asks for any kind of portrait on a square screen, so there it's only told not to turn. */
+     *  beside an app that asks for any kind of portrait on a square screen, so there it asks for nothing. */
     void turn(boolean upright) {
-        setRequestedOrientation(!upright ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : square(this) ? ActivityInfo.SCREEN_ORIENTATION_NOSENSOR : ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+        setRequestedOrientation(!upright ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : square(this) ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
     }
 
     /** Puts the picture at the top, as wide as the screen, and the thumbs' space under it. Null puts the picture everywhere again. */
