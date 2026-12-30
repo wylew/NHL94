@@ -47,6 +47,7 @@ hold 102 48 60; hold 102 48 60; shot 11-moved-down
 hold 102 148 60; hold 102 148 60; hold 102 148 60; hold -68 -29 60; shot 12-quit-asks
 key KEYCODE_BACK; shot 13-back-closes-menu
 key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1; sleep 4; shot 14-back-in-the-game-after-home
+adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | grep $APP
 key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
 problems=0
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
@@ -55,7 +56,8 @@ tap 150 170; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }
-grep -E "F DEBUG  |F libc  |E AndroidRuntime|Process $APP|:$APP|Killing .*$APP|Start proc .*$APP" shots/logcat.txt | cut -c1-230 | head -120
+grep -E "F DEBUG   : +#0|F libc  |E AndroidRuntime|V SDL  |Process $APP|Killing .*$APP|Start proc .*$APP|START u0.*$APP" shots/logcat.txt | cut -c1-200 | tail -150
+adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 # A small contact sheet in the log, for when the pictures can't be downloaded.
 python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
 import base64, glob, io
