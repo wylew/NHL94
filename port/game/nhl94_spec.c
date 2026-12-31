@@ -90,7 +90,7 @@ static char *read_text(const char *path)
     return s;
 }
 /* roster/logos/SEA.png is Seattle's logo, SEA-ice.png one drawn for centre ice, and roster/photos/SEA-25.jpg the photo of her number 25.
- * They're the player's own files: none are in the app. */
+ * They're the player's own files, and none are in the app. roster/title.png takes the place of the title painting that is. */
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
@@ -111,6 +111,7 @@ static int find_picture(const char *name, Picture *p)
         if (!p->rgba) fprintf(stderr, "[league] can't read %s\n", path); else s_pictures++;
         if (p->rgba) return 1;
     }
+    if (!strcmp(name, "title")) { p->rgba = stbi_load_from_memory(PWHL_title, sizeof PWHL_title, &p->w, &p->h, &channels, 4); return p->rgba != NULL; }
     return 0;
 }
 void game_rom_loaded(uint8_t *rom)          /* the engine calls this when the ROM is in place and nothing has run yet */

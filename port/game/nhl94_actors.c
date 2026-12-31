@@ -6,6 +6,7 @@
  * exactly is left as the game drew it. */
 #include "nhl94_actors.h"
 #include "nhl94_tween.h"
+#include "nhl94_hair.h"
 #include "genesis_runtime.h"
 #include "video/genesis_vdp.h"
 #include <SDL.h>
@@ -49,6 +50,10 @@ static int piece_look(const Piece *p, int frame, int attr)
 
 /* Draws an object's pieces. Tiles come from the ROM, or from video memory when `slot` gives their numbers.
  * `shift` centres the number under a star, which is the first two pieces. */
+/* attr also says what color her hair is, in two bits the console doesn't use. The colors are the rink's: a golden tan, a brown and a
+ * dark gray. They can't be the stick's, or the in-between drawings would take hair for part of it. */
+#define HAIR(attr) ((attr) >> 1 & 3)
+static const uint8_t HAIR_COLOR[HAIR_COLORS] = { 0, 0x15, 0x1F, 0x14 };
 static void compose(int frame, int attr, const uint8_t *vram, const int *slot, int shift, uint8_t *cell)
 {
     Piece p[32]; int n = read_pieces(frame, p), bits = attr ^ (frame & 0xF800);
@@ -62,7 +67,9 @@ static void compose(int frame, int attr, const uint8_t *vram, const int *slot, i
             int in = (ty & 7) * 4 + ((tx & 7) >> 1), X = x0 + x, Y = y0 + y;
             uint8_t b = slot ? vram[(((slot[q] + t) & 0x7FF) << 5) + in] : g_rom[(FRAMES + 10 + (p[q].tile + t) * 32 + in) & 0x3FFFFF];
             b = tx & 1 ? b & 15 : b >> 4;
-            if (b && X >= 0 && X < NHL94_CELL && Y >= 0 && Y < NHL94_CELL) cell[Y * NHL94_CELL + X] = (uint8_t)(pal | b);
+            uint32_t dot = (uint32_t)((p[q].tile + t) * 64 + (ty & 7) * 8 + (tx & 7));
+            if (nhl94_has_hair && !slot && HAIR(attr) && b == 14 && nhl94_is_hair(dot)) { if (X >= 0 && X < NHL94_CELL && Y >= 0 && Y < NHL94_CELL) cell[Y * NHL94_CELL + X] = HAIR_COLOR[HAIR(attr)]; }
+            else if (b && X >= 0 && X < NHL94_CELL && Y >= 0 && Y < NHL94_CELL) cell[Y * NHL94_CELL + X] = (uint8_t)(pal | b);
         }
     }
 }
@@ -90,7 +97,7 @@ static NHL94Image *crop(const uint8_t *cell)
  * the original shows until they're ready. Strides repeat constantly, so that is only noticeable the first time. */
 #define MOST 5
 typedef struct { uint16_t frame, attr, to, to_attr; uint8_t steps, ready; NHL94Image *image[MOST]; } Entry;   /* steps 0: an original, in image[0] */
-#define ENTRIES 8192
+#define ENTRIES 16384
 #define FULL (ENTRIES * 3 / 4)
 static Entry s_table[ENTRIES];
 static uint16_t s_queue[ENTRIES];       /* newest first: that's what is on screen now */
@@ -143,7 +150,7 @@ static void forget_pictures(void)
 /* The entry for an original (steps 0) or for going between two, made or asked for if it's new. */
 static const Entry *entry(int frame, int attr, int to, int to_attr, int steps)
 {
-    Entry key = { .frame = (uint16_t)frame, .attr = (uint16_t)(attr & 0xF801), .to = (uint16_t)to, .to_attr = (uint16_t)(to_attr & 0xF801), .steps = (uint8_t)steps };
+    Entry key = { .frame = (uint16_t)frame, .attr = (uint16_t)(attr & 0xF807), .to = (uint16_t)to, .to_attr = (uint16_t)(to_attr & 0xF807), .steps = (uint8_t)steps };
     uint32_t h = 2166136261u;
     const uint16_t part[5] = { key.frame, key.attr, key.to, key.to_attr, (uint16_t)steps };
     for (int i = 0; i < 5; i++) h = (h ^ part[i]) * 16777619u;
@@ -322,6 +329,14 @@ static void add(NHL94Actors *out, int a, const Place *p, int slot, const NHL94Im
         out->a[out->count++] = (NHL94Actor){ a, p->x - 128, p->y - 128, top_priority(p), slot, im };
 }
 
+/* From who she is on the roster, so it's hers whenever she's on the ice. */
+static int hair_of(int a, int attr)
+{
+    enum { TEAMS = 0xC6CE, TEAM_SIZE = 0x364, WHICH = 0x28 };
+    int t = TEAMS + (attr & 1) * TEAM_SIZE + WHICH, team = g_ram[t] << 8 | g_ram[t + 1], who = b8(a + 0x66);
+    return nhl94_has_hair && team < 28 && who < 26 ? nhl94_hair_of[team][who] : HAIR_NONE;
+}
+
 void nhl94_actors_frame(const GVDP *v, int pad, int smooth, NHL94Actors *out)
 {
     static NHL94Image *markers[7];
@@ -347,11 +362,12 @@ void nhl94_actors_frame(const GVDP *v, int pad, int smooth, NHL94Actors *out)
     for (int k = 0; k < 16; k++) {
         int a = OBJECTS + b8(ORDER + k) * 64, id = (a - OBJECTS) / 0x80; Place p; uint8_t mine[80];
         if (id < 0 || id > 15 || !place(a, &p) || abs(p.dy) > CULL) continue;
+        p.attr = (p.attr & ~6) | hair_of(a, p.attr) << 1;
         if (abs(p.dx) > CULL) {
             if (abs(p.dx) <= reach) add(out, a, &p, -1, smooth ? smooth_picture(id, a, p.frame, p.attr) : original(p.frame, p.attr));
             continue;
         }
-        if (!smooth && !getenv("NHL94_RENDER_TEST")) continue;
+        if (!smooth && !HAIR(p.attr) && !getenv("NHL94_RENDER_TEST")) continue;
         int slot = match(&p, out->hide, mine);
         const NHL94Image *im = slot < 0 ? NULL : smooth ? smooth_picture(id, a, p.frame, p.attr) : original(p.frame, p.attr);
         if (!im) continue;

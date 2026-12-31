@@ -55,7 +55,7 @@ public class LauncherActivity extends ScreenActivity {
     }
 
     // SEA.png and SEA-ice.png are logos, SEA-25.jpg is the photo of number 25, title.png is the title painting. port/leagues/README.md
-    private static final Pattern LOGO = Pattern.compile("[A-Z]{2,3}(-ice)?\\.(png|jpg)"), PHOTO = Pattern.compile("[A-Z]{2,3}-[0-9]{1,2}\\.(png|jpg)");
+    private static final Pattern LOGO = Pattern.compile("[A-Z]{2,4}(-ice)?\\.(png|jpg)"), PHOTO = Pattern.compile("[A-Z]{2,3}-[0-9]{1,2}\\.(png|jpg)");
 
     /** Copies the picked file, or the first ROM inside a zip, to where the launcher can read it. PWHL pictures in a zip go straight in place. */
     private File copy(Uri uri) throws IOException {

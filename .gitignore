@@ -31,3 +31,4 @@ port/android/app/.cxx/
 port/android/local.properties
 *.apk
 *.keystore
+!port/leagues/pwhl/title.png

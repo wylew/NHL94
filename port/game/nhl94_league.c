@@ -7,6 +7,7 @@
  * The tables' places and layouts are from the NHL '94 community's research, above all abdulahmad's NHL94Genesis disassembly.
  * The code here is our own. The league itself is spreadsheets: see leagues/README.md. */
 #include "nhl94_league.h"
+#include "nhl94_hair.h"
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -22,7 +23,7 @@ enum { TEAM_LIST = 0x30E, SEATS = 0x5576, BLOCKS = 0xABA14, BITMAPS = 0xAFE12, L
 
 const char *const nhl94_league_files[LEAGUE_FILES] = { "teams.csv", "colors.csv", "goalies.csv", "players.csv", "lines.csv" };
 
-typedef struct { char name[32]; int number, start; char pos; uint8_t rating[14]; uint32_t photo; } Player;
+typedef struct { char name[32]; int number, start, hair; char pos; uint8_t rating[14]; uint32_t photo; } Player;
 typedef struct {
     char abbr[4], city[20], nick[16], arena[28], banner[2][24];
     int rating, offense, defense, players, count[3];            /* goalies, forwards, defense */
@@ -168,7 +169,7 @@ static int read_colors(League *l, Csv *c)
         if (!t) return 0;
         if (!away && strcmp(get(c, "kit"), "home")) return fail(l, "kit should be home or away");
         if (!color(l, c, "jersey", jersey) || !color(l, c, "stripe", stripe) || !color(l, c, "trim", trim) || !color(l, c, "pants", pants)) return 0;
-        const uint16_t k[16] = { 0xEE8, 0x222, 0x000, shade(pants, -1), shade(pants, 0), shade(pants, 1), 0x88C, 0x66A, shade(stripe, -1), shade(stripe, 0),
+        const uint16_t k[16] = { 0xEE8, 0x888, 0x000, shade(pants, -1), shade(pants, 0), shade(pants, 1), 0x88C, 0x66A, shade(stripe, -1), shade(stripe, 0),
                                  shade(trim, 0), shade(jersey, jersey[0] + jersey[1] + jersey[2] > 600 ? -1 : 1), shade(jersey, 0),
                                  shade(jersey, jersey[0] + jersey[1] + jersey[2] > 600 ? -2 : -1), 0x48C, 0xA84 };
         memcpy(t->kit[away], k, sizeof k); t->has_kit[away] = 1;
@@ -194,6 +195,10 @@ static int read_people(League *l, Csv *c, int goalies)
         if (!player_name(l, c, p.name, sizeof p.name) || !number(l, c, "number", 0, 99, &p.number) || !number(l, c, "weight", LIGHTEST, LIGHTEST + 8 * 15, &v)) return 0;
         p.rating[0] = (uint8_t)((v - LIGHTEST + 4) / 8 > 15 ? 15 : (v - LIGHTEST + 4) / 8);
         p.rating[7] = hand[0] == 'R';
+        const char *hair = get(c, "hair"); static const char *const HAIR[HAIR_COLORS] = { "", "blonde", "brown", "black" };
+        while (p.hair < HAIR_COLORS && strcmp(HAIR[p.hair], hair)) p.hair++;
+        if (p.hair == HAIR_COLORS) return fail(l, "hair should be blonde, brown or black, or empty for any");
+        if (!p.hair) { uint32_t h = 2166136261u; for (const char *s = p.name; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u; h = (h ^ h >> 15) % 10; p.hair = h < 3 ? HAIR_BLONDE : h < 7 ? HAIR_BROWN : HAIR_BLACK; }
         if (goalies && !number(l, c, "start", 1, 15, &p.start)) return 0;
         for (int i = 0; (goalies ? GOALIE : SKATER)[i].name; i++) { if (!number(l, c, (goalies ? GOALIE : SKATER)[i].name, 0, 6, &v)) return 0; p.rating[(goalies ? GOALIE : SKATER)[i].at] = (uint8_t)v; }
         for (int i = 0; i < t->players; i++) if (t->player[i].number == p.number) return fail(l, "%s and %s both wear %d", t->player[i].name, p.name, p.number);
@@ -621,6 +626,16 @@ static int put_title(Out *o, const Glyph glyph[128], int (*picture)(const char *
         int d = (2 * x - 47) * (2 * x - 47) + (2 * y - 47) * (2 * y - 47);
         badge[y * 48 + x] = (uint8_t)(d > 47 * 47 ? 0 : d > 44 * 44 ? dark : d > 40 * 40 ? ring : d > 38 * 38 ? dark : inside);
     }
+    Picture logo; static uint8_t mark[42 * 38];
+    if (picture && picture("logos/PWHL", &logo)) {          /* the league's own, on a square with round corners */
+        nhl94_picture_fit(&logo, mark, 42, 38, color + 17, 15, 15, 1); free(logo.rgba);
+        for (int y = 0; y < 56; y++) for (int x = 0; x < 48; x++) {
+            int edge = x < 47 - x ? x : 47 - x, end = y < 47 - y ? y : 47 - y, corner = edge < 6 && end < 6 ? (11 - 2 * edge) * (11 - 2 * edge) + (11 - 2 * end) * (11 - 2 * end) : 0, in = edge < end ? edge : end;
+            int from = corner > 144 ? -1 : corner > 100 ? 0 : corner > 64 && in < 3 ? 1 : in;
+            badge[y * 48 + x] = (uint8_t)(end < 0 || from < 0 ? 0 : !from ? dark : from == 1 ? ring : inside);
+            if (x >= 3 && x < 45 && y >= 5 && y < 43 && mark[(y - 5) * 42 + x - 3]) badge[y * 48 + x] = mark[(y - 5) * 42 + x - 3];
+        }
+    } else
     write_name(badge, 48, 48, glyph, "PWHL", (48 - name_wide(glyph, "PWHL")) / 2, 20, 1, white, dark);
     for (int i = 0; i < 48 * 56; i++) if (badge[i]) badge[i] |= 0x10;
 
@@ -667,6 +682,8 @@ static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *
     /* The playoffs' brackets. They can't be reached, but the game may look, so every seat holds a real team. */
     EVEN(); at = o.at; for (int i = 0; i < 32 * 16; i++) put8(&o, (uint32_t)(i % n)); all &= move_table(rom, SEATS, at) > 0;
     all &= put_title(&o, glyph, picture);
+    nhl94_hair_paint(rom); memset(nhl94_hair_of, 0, sizeof nhl94_hair_of);
+    for (int t = 0; t < MAX_TEAMS; t++) for (int i = 0; i < l->team[t % n].players; i++) nhl94_hair_of[t][i] = (uint8_t)l->team[t % n].player[i].hair;
     EVEN(); fix_code(&o, l);
     if (o.at > CART + COPIED) return fail(l, "this league is too big");
     for (int t = 0; t < n; t++) {

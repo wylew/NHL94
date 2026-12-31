@@ -37,7 +37,7 @@ def plain(s):
 
 with tempfile.TemporaryDirectory() as d:
     open(f"{d}/main.c", "w").write(MAIN)
-    subprocess.run(["cc", "-O1", "-g", "-Wall", "-Wextra", "-fsanitize=address,undefined", f"-I{HERE}/game", f"{d}/main.c", f"{HERE}/game/nhl94_league.c", f"{HERE}/game/nhl94_picture.c", "-o", f"{d}/build"], check=True)
+    subprocess.run(["cc", "-O1", "-g", "-Wall", "-Wextra", "-fsanitize=address,undefined", f"-I{HERE}/game", f"{d}/main.c", f"{HERE}/game/nhl94_league.c", f"{HERE}/game/nhl94_picture.c", f"{HERE}/game/nhl94_hair.c", "-o", f"{d}/build"], check=True)
 
     def build(changed=None, text=None):
         paths = []
