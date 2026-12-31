@@ -53,6 +53,18 @@ static void shrink(const Picture *p, const uint8_t *px, Dot *dot, int w, int h)
         d->solid = all > clear;
         if (d->solid) for (int k = 0; k < 3; k++) d->c[k] = sum[k] / all;
     }
+    if (p->w == w && p->h == h) return;
+    /* Shrinking blurs outlines and dulls colors. Push each dot away from its neighbors, and from gray. */
+    Dot *was = malloc((size_t)(w * h) * sizeof *was); if (!was) return;
+    memcpy(was, dot, (size_t)(w * h) * sizeof *was);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (was[y * w + x].solid) {
+        float near[3] = { 0 }, count = 0, c[3]; Dot *d = &dot[y * w + x];
+        for (int j = y - 1; j <= y + 1; j++) for (int i = x - 1; i <= x + 1; i++) if (j >= 0 && j < h && i >= 0 && i < w && was[j * w + i].solid) { for (int k = 0; k < 3; k++) near[k] += was[j * w + i].c[k]; count++; }
+        for (int k = 0; k < 3; k++) c[k] = d->c[k] + 0.7f * (d->c[k] - near[k] / count);
+        float gray = 0.3f * c[0] + 0.6f * c[1] + 0.1f * c[2];
+        for (int k = 0; k < 3; k++) { float v = gray + 1.3f * (c[k] - gray); d->c[k] = v < 0 ? 0 : v > 255 ? 255 : v; }
+    }
+    free(was);
 }
 
 void nhl94_picture_fit(const Picture *p, uint8_t *out, int w, int h, uint16_t *color, int given, int colors, int first)
