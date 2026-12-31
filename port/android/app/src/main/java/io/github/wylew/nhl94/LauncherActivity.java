@@ -54,7 +54,7 @@ public class LauncherActivity extends ScreenActivity {
         }).start();
     }
 
-    // SEA.png and SEA-ice.png are logos, SEA-25.jpg is the photo of number 25. port/leagues/README.md
+    // SEA.png and SEA-ice.png are logos, SEA-25.jpg is the photo of number 25, title.png is the title painting. port/leagues/README.md
     private static final Pattern LOGO = Pattern.compile("[A-Z]{2,3}(-ice)?\\.(png|jpg)"), PHOTO = Pattern.compile("[A-Z]{2,3}-[0-9]{1,2}\\.(png|jpg)");
 
     /** Copies the picked file, or the first ROM inside a zip, to where the launcher can read it. PWHL pictures in a zip go straight in place. */
@@ -73,9 +73,9 @@ public class LauncherActivity extends ScreenActivity {
                 String name = e.getName().toLowerCase(Locale.ROOT);
                 if (!e.isDirectory() && (name.endsWith(".bin") || name.endsWith(".md") || name.endsWith(".gen"))) { save(files, out); return out; }
                 name = e.getName().substring(e.getName().lastIndexOf('/') + 1);      // only ever the file's own name, so it can't leave the folder
-                boolean photo = PHOTO.matcher(name).matches();
-                if (e.isDirectory() || !photo && !LOGO.matcher(name).matches() || pictures == 2000) continue;
-                File folder = new File(getExternalFilesDir(null), "data/pwhl/roster/" + (photo ? "photos" : "logos"));
+                boolean photo = PHOTO.matcher(name).matches(), title = name.equals("title.png");
+                if (e.isDirectory() || !photo && !title && !LOGO.matcher(name).matches() || pictures == 2000) continue;
+                File folder = new File(getExternalFilesDir(null), "data/pwhl/roster/" + (title ? "" : photo ? "photos" : "logos"));
                 if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException();
                 save(files, new File(folder, name));
                 pictures++;

@@ -37,8 +37,18 @@ The logos belong to the league and the headshots to the league and its players, 
 | `logos/SEA.png` | The logo, by the letters in `teams.csv`, for the setup and matchup screens and centre ice. A plain background is taken away |
 | `logos/SEA-ice.png` | 48 x 32, for centre ice instead of the logo. The ice only has the home jersey's colors |
 | `photos/SEA-25.jpg` | The photo of Seattle's number 25. A plain light background becomes a gray one |
+| `title.png` | The [title painting](#the-title-screen) |
 
 `.png` and `.jpg` both work. To touch one up, save it at exactly 48 x 48 and it's used dot for dot. Without a logo, a team has a puck with its letters, and without a photo, a player has the cartridge's blank one. Photos go by jersey number, so rename them if a player changes teams or numbers.
+
+## The title screen
+
+The lettering says PWHL HOCKEY, with the 94 in the corner. The H, L and HOCKEY are cut from your cartridge, and the P and W are drawn to match. A plain PWHL badge replaces the NHL's shield. The painting behind them is the cartridge's, unless you add `title.png`:
+
+- 225 high and 256 to 1024 wide, in steps of 16. The middle 256 are the game's own screen, and the rest shows in widescreen. 560 is enough for any phone.
+- The bottom row isn't shown. Its first 48 dots are the colors: three lines of 16, the first of each unused. Each 8 x 8 tile can only use one line.
+- The second line also colors the badge and the credits. Keep white as its 2nd color and black as its 14th.
+- Leave room for the lettering, at rows 112 to 160, and the credits below it.
 
 ## Where the numbers come from
 
@@ -60,7 +70,8 @@ The stats are from the [SportsDataverse](https://github.com/sportsdataverse/fast
 
 - Playoffs. The game's bracket is for 16 teams, and this league's is for 8, so those play modes are skipped.
 - The scores from around the league are made up by the game.
-- The title screen and the player sprites are the cartridge's.
+- The player sprites are the cartridge's.
+- The credits still say "Based on NHLPA 93", because that's who made what.
 - The [converted build](../README.md#the-converted-build) can't play it, because its addresses are fixed when it's built.
 
 ## How it works

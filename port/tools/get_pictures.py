@@ -57,6 +57,9 @@ def main():
             saved += 1
     with zipfile.ZipFile("pwhl-pictures.zip", "w") as z:
         count = 0
+        if os.path.exists(f"{to}/title.png"):       # the title painting, if you've added one
+            z.write(f"{to}/title.png", "title.png")
+            count += 1
         for kind in ("logos", "photos"):
             for name in sorted(os.listdir(f"{to}/{kind}")) if os.path.isdir(f"{to}/{kind}") else []:
                 z.write(f"{to}/{kind}/{name}", f"{kind}/{name}")

@@ -52,11 +52,11 @@ import struct, zipfile, zlib
 part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 png = b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x40\x80\xc0" * 8) * 8)) + part(b"IEND", b"")
 with zipfile.ZipFile("pictures.zip", "w") as z:
-    for name in ("logos/SEA.png", "photos/SEA-25.png", "my own/folder/SEA-26.png", "notes.txt"): z.writestr(name, png)
+    for name in ("title.png", "logos/SEA.png", "photos/SEA-25.png", "my own/folder/SEA-26.png", "notes.txt"): z.writestr(name, png)
 P
 adb push pictures.zip /sdcard/Download/pictures.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/pictures.zip; sleep 4
 pick pictures.zip 5a; shot 5b-pictures-added
-found=$(adb shell "cd $FILES/data/pwhl/roster && ls logos photos" | tr -d '\r' | grep -c png)
+found=$(adb shell "cd $FILES/data/pwhl/roster && ls . logos photos" | tr -d '\r' | grep -c png)
 tap 192 146; tap 300 53; shot 6-settings
 tap 64 14; tap 192 157; shot 7-help
 tap 64 14; tap 192 103; sleep 8; shot 8-game; sleep 1; shot 9-game-later
@@ -71,7 +71,7 @@ key KEYCODE_BACK; shot 13-back-closes-menu
 key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1; sleep 4; shot 14-back-in-the-game-after-home
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | grep $APP
 key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
-[ "$found" = 3 ] || { echo "PROBLEM: the zip had 3 pictures, and $found came in"; problems=1; }
+[ "$found" = 4 ] || { echo "PROBLEM: the zip had 4 pictures, and $found came in"; problems=1; }
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
 tap 192 103; sleep 6; shot 16-second-start

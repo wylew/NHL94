@@ -7,6 +7,7 @@
  * ROM; one we don't recognise keeps black sides. */
 #include "nhl94_screens.h"
 #include "nhl94_actors.h"
+#include "nhl94_league.h"
 #include "genesis_runtime.h"
 #include "video/genesis_vdp.h"
 #include "video/genesis_dac.h"
@@ -218,6 +219,14 @@ static uint32_t title(const GVDP *v, int d, int y, int right)
     return c;
 }
 
+/* Another league's title painting is wide enough by itself. In front of it, the lettering and badges sweep in from the sides. */
+static uint32_t own_title(const GVDP *v, int x, int y)
+{
+    int scroll = word(v, ((v->reg[13] & 0x3Fu) << 10) + (unsigned)y * 4 + 2) & 0x3FF, on = (x - scroll) & 1023;
+    int entry = word(v, ((v->reg[4] & 7u) << 13) + (unsigned)((y >> 3) * 128 + (on >> 3)) * 2), i = entry & 0x8000 ? tile_px(v, entry, on, y) : 0;
+    return colour(v, i ? i : nhl94_title_art[y * nhl94_title_w + bounce(x + (nhl94_title_w - 256) / 2, nhl94_title_w)]);
+}
+
 /* Sprites that hang over the edge, such as the ice machine driving in. */
 static void sprites(const GVDP *v, int line, int native_w, uint32_t *out, int width)
 {
@@ -252,7 +261,7 @@ void nhl94_screen_sides(const GVDP *v, int line, const uint32_t *native, int nat
         case SETUP:   c = setup(v, d, line, right); break;
         case BOARD:   c = board(v, d, line, right); break;
         case PHOTO:   c = photo(v, d, line, right, native_w, pad); break;
-        case TITLE:   c = title(v, d, line, right); break;
+        case TITLE:   c = nhl94_title_art ? own_title(v, right ? 255 + d : -d, line) : title(v, d, line, right); break;
         }
         out[right ? pad + native_w - 1 + d : pad - d] = c;
     }

@@ -845,7 +845,7 @@ static void use_rom(const char *path)
 {
     int added = 0; const char *name = strrchr(path, '/'); char t[120];
     if (PHONE && name && sscanf(name, "/pictures-%d.added", &added) == 1) {       /* LauncherActivity.java has put them in place */
-        snprintf(t, sizeof t, "Added %d PWHL logos and photos.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
+        snprintf(t, sizeof t, added == 1 ? "Added a PWHL picture." : "Added %d PWHL pictures.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
     }
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
     s_files_n = FILES - 1; add_file(path, path, 0);

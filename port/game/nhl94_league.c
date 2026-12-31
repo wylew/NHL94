@@ -481,6 +481,160 @@ static void put_photos(Out *o, Team *t, int (*picture)(const char *, Picture *))
     }
 }
 
+/* ---- the title screen ---- */
+uint8_t *nhl94_title_art; int nhl94_title_w;      /* nhl94_league.h */
+enum { PAINTING = 0x4E45C, SHIELD = 0x52DAA, PLAYERS_BADGE = 0x5338C, LETTERING = 0x5394E, LETTERS_W = 224, LETTERS_H = 48 };
+
+/* A picture the way the cartridge keeps them: tiles, colors, then which tile goes where. px has a color line in its upper half, 0 for
+ * clear, and each tile keeps to one line. Tiles that repeat, mirrored or not, are kept once. */
+static uint32_t put_image(Out *o, const uint8_t *px, int stride, int w, int h, const uint16_t color[64])
+{
+    o->at += o->at & 1;
+    uint32_t start = o->at; uint8_t *head = o->rom + start; uint16_t map[32 * 28]; int n = 0;
+    put32(o, 0); put32(o, 0); put16(o, 0);
+    for (int c = 0; c < w * h; c++) {
+        const uint8_t *p = px + (c / w * stride + c % w) * 8; uint8_t tile[4][32]; int line = 0, k = 0, flip = 0;
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) if (p[y * stride + x]) line = p[y * stride + x] >> 4;
+        for (int f = 0; f < 4; f++) for (int y = 0; y < 8; y++) for (int x = 0; x < 4; x++) {
+            const uint8_t *q = p + (f & 2 ? 7 - y : y) * stride; int a = x * 2, b = a + 1;
+            tile[f][y * 4 + x] = (uint8_t)((q[f & 1 ? 7 - a : a] & 15) << 4 | (q[f & 1 ? 7 - b : b] & 15));
+        }
+        for (; k < n; k++) { for (flip = 0; flip < 4 && memcmp(o->rom + start + 10 + k * 32, tile[flip], 32); flip++); if (flip < 4) break; }
+        if (k == n) { flip = 0; n++; for (int i = 0; i < 32; i++) put8(o, tile[0][i]); }
+        map[c] = (uint16_t)(line << 13 | (flip & 2 ? 0x1000 : 0) | (flip & 1 ? 0x800 : 0) | k);
+    }
+    set16(head + 8, (uint32_t)n); set32(head, o->at - start); for (int i = 0; i < 64; i++) put16(o, color[i]);
+    set32(head + 4, o->at - start); put16(o, (uint32_t)w); put16(o, (uint32_t)h); for (int i = 0; i < w * h; i++) put16(o, map[i]);
+    return start;
+}
+
+/* The lettering's inside, from our two letters' shapes: rows 3 to 42, as in the cartridge's. */
+static int in_letter(char c, int x, int y)
+{
+    if (y < 3 || y > 42) return 0;
+    if (c == 'P') {
+        if (x < 0 || x > 16) return 0;
+        if ((y < 5 || y > 40) && x < 7) return 1;
+        if (x >= 1 && x < 6) return 1;
+        return y <= 25 && x >= 1 && x <= 16 - (y < 5 ? 5 - y : 0) - (y > 22 ? y - 22 : 0) && !(y >= 10 && y <= 18 && x >= 6 && x < 11);
+    }
+    if (x < 0 || x > 28) return 0;
+    if (x > 14) x = 28 - x;                         /* the W's halves mirror each other */
+    int out = (32 * (y - 3) + 195) / 390, mid = (120 * 33 - 44 * (y - 9) + 165) / 330, far = 28 - mid - 4;
+    return (y < 5 && x < 6) || (x >= out && x < out + 5) || (y >= 9 && ((x >= mid && x < mid + 5) || (x >= far && x < far + 5)));
+}
+/* How near a dot is to the letter: 1 in it, 2 its gray rim, 3 its white one, 4 the black around that. */
+static int rim(char c, int x, int y)
+{
+    if (in_letter(c, x, y)) return 1;
+    int best = 9;
+    for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) {
+        int a = abs(dx), b = abs(dy), d = a > b ? a : b;           /* one step any way, then steps straight along */
+        if (!d || !in_letter(c, x + dx, y + dy)) continue;
+        int steps = (a ? a - 1 : 0) + (b ? b - 1 : 0) + 1; if (steps < best) best = steps;
+    }
+    return best > 3 ? 0 : best + 1;
+}
+static void draw_letter(uint8_t *px, char c, int left, const uint8_t *fill)
+{
+    for (int y = 0; y < LETTERS_H; y++) for (int x = -4; x < 34; x++) {
+        int at = left + x, r = rim(c, x, y); uint8_t *p = &px[y * LETTERS_W + at];
+        if (at < 0 || at >= LETTERS_W) continue;
+        if (r && r < 4) *p = r == 1 ? fill[y] : r == 2 ? 12 : 8;
+        else if (!*p && (r == 4 || (rim(c, x + 1, y - 1) | 1) == 3 || (rim(c, x + 2, y - 2) | 1) == 3)) *p = 15;
+    }
+}
+/* PWHL HOCKEY: H, L and HOCKEY are the cartridge's, which spells NHL HOCKEY 94. P and W are ours in the same style. The 94 has its own
+ * place, because it all doesn't fit in one row. */
+static void letter_title(const uint8_t *rom, uint8_t *px, uint8_t *year)
+{
+    static uint8_t old[LETTERS_H][240]; const uint8_t *art = rom + LETTERING, *map = art + u32(art + 4) + 4; uint8_t fill[LETTERS_H];
+    for (int y = 0; y < LETTERS_H; y++) for (int x = 0; x < 240; x++) {
+        uint32_t cell = u16(map + (y / 8 * 30 + x / 8) * 2); int tx = cell & 0x800 ? 7 - x % 8 : x % 8, ty = cell & 0x1000 ? 7 - y % 8 : y % 8;
+        old[y][x] = art[10 + (cell & 0x7FF) * 32 + ty * 4 + tx / 2] >> (tx & 1 ? 0 : 4) & 15;
+    }
+    static const struct { int from, to, at; } PART[] = { { 24, 46, 54 - 3 }, { 46, 65, 76 - 3 }, { 68, 191, 96 - 3 } };
+    memset(px, 0, LETTERS_W * LETTERS_H);
+    for (int y = 0; y < LETTERS_H; y++) fill[y] = old[y][50];
+    draw_letter(px, 'P', 3, fill); draw_letter(px, 'W', 24, fill);
+    for (int i = 0; i < 3; i++) for (int y = 0; y < LETTERS_H; y++) for (int x = PART[i].from; x < PART[i].to; x++) {
+        int v = old[y][x], at = PART[i].at + x - PART[i].from;
+        if ((i == 1 && y >= 40 && y < 44 && x >= 64) || (i == 2 && ((y >= 40 && x < 71) || x == 190))) v = v == 15 && x > 69 ? 15 : 0;      /* the (R) between the words */
+        if (v && at < LETTERS_W) px[y * LETTERS_W + at] = (uint8_t)v;
+    }
+    for (int i = 0; i < LETTERS_W * LETTERS_H; i++) if (px[i]) px[i] |= 0x30;
+    for (int y = 0; y < LETTERS_H; y++) for (int x = 0; x < 48; x++) { int v = old[y][192 + x]; year[y * 48 + x] = (uint8_t)(v ? v | 0x30 : 0); }
+}
+
+static int nearest(const uint16_t *color, int n, const uint8_t *rgb, int *error)
+{
+    int best = 1; *error = 1 << 30;
+    for (int i = 1; i < n; i++) {
+        int e = 0; for (int k = 0; k < 3; k++) { int d = (color[i] >> (4 * k + 1) & 7) * 255 / 7 - rgb[k]; e += d * d * (k == 1 ? 2 : 1); }
+        if (e < *error) { *error = e; best = i; }
+    }
+    return best;
+}
+/* title.png: 224 high and 256 or more wide, with the middle 256 on the game's own screen and the rest for widescreen. One more row
+ * below holds its colors: three lines of 16, the first of each unused. Each 8 x 8 tile gets the line that suits it. */
+static uint8_t *read_painting(const Picture *p, uint16_t color[64])
+{
+    if (p->w < 256 || p->w > 1024 || p->w % 16 || p->h != 225) return NULL;
+    uint8_t *art = malloc((size_t)p->w * 224); if (!art) return NULL;
+    for (int i = 0; i < 48; i++) { const uint8_t *q = p->rgba + (224 * p->w + i) * 4; color[i] = 0; for (int k = 0; k < 3; k++) color[i] |= (uint16_t)((q[k] * 7 + 127) / 255 << (4 * k + 1)); }
+    for (int ty = 0; ty < 28; ty++) for (int tx = 0; tx < p->w / 8; tx++) {
+        long least = -1;
+        for (int line = 0; line < 3; line++) {
+            uint8_t pick[64]; long sum = 0;
+            for (int i = 0; i < 64; i++) { int e; pick[i] = (uint8_t)(line << 4 | nearest(color + line * 16, 16, p->rgba + ((ty * 8 + i / 8) * p->w + tx * 8 + i % 8) * 4, &e)); sum += e; }
+            if (least >= 0 && sum >= least) continue;
+            least = sum; for (int i = 0; i < 64; i++) art[(ty * 8 + i / 8) * p->w + tx * 8 + i % 8] = pick[i];
+        }
+    }
+    return art;
+}
+
+static int swap_words(uint8_t *rom, uint32_t at, const char *old, const char *new)
+{
+    size_t n = strlen(old); if (strlen(new) != n || memcmp(rom + at, old, n)) return 0;
+    memcpy(rom + at, new, n); return 1;
+}
+/* The title without the NHL: its lettering, the two badges, and the painting if the player has one of their own. */
+static int put_title(Out *o, const Glyph glyph[128], int (*picture)(const char *, Picture *))
+{
+    static uint8_t letters[LETTERS_W * LETTERS_H], year[48 * 48], badge[48 * 56]; uint8_t *rom = o->rom, *art = NULL; Picture p; uint16_t color[64];
+    static const uint16_t PURPLE[7] = { 0xE4A, 0xC28, 0xA06, 0x804, 0x602, 0x402, 0x200 }; int wide = 0, all = 1;
+    for (int i = 0; i < 64; i++) color[i] = (uint16_t)u16(rom + PAINTING + u32(rom + PAINTING) + (uint32_t)i * 2);
+    for (int i = 0; i < 16; i++) color[48 + i] = (uint16_t)u16(rom + LETTERING + u32(rom + LETTERING) + 96 + (uint32_t)i * 2);
+    memcpy(color + 49, PURPLE, sizeof PURPLE);
+    if (picture && picture("title", &p)) {
+        art = read_painting(&p, color); wide = p.w; free(p.rgba);
+        if (!art) fprintf(stderr, "[league] title.png should be 225 high and 256 to 1024 wide, in steps of 16. See leagues/README.md\n");
+    }
+    free(nhl94_title_art); nhl94_title_art = art; nhl94_title_w = wide;
+
+    letter_title(rom, letters, year);
+    static const uint8_t WHITE[3] = { 255, 255, 255 }, RING[3] = { 146, 73, 255 }, INSIDE[3] = { 73, 0, 146 }, DARK[3] = { 0, 0, 0 }; int e;
+    int white = nearest(color + 16, 16, WHITE, &e), ring = nearest(color + 16, 16, RING, &e), inside = nearest(color + 16, 16, INSIDE, &e), dark = nearest(color + 16, 16, DARK, &e);
+    if (!art) { ring = white; inside = dark; }              /* the cartridge's painting has no purple */
+    for (int y = 0; y < 56; y++) for (int x = 0; x < 48; x++) {
+        int d = (2 * x - 47) * (2 * x - 47) + (2 * y - 47) * (2 * y - 47);
+        badge[y * 48 + x] = (uint8_t)(d > 47 * 47 ? 0 : d > 44 * 44 ? dark : d > 40 * 40 ? ring : d > 38 * 38 ? dark : inside);
+    }
+    write_name(badge, 48, 48, glyph, "PWHL", (48 - name_wide(glyph, "PWHL")) / 2, 20, 1, white, dark);
+    for (int i = 0; i < 48 * 56; i++) if (badge[i]) badge[i] |= 0x10;
+
+    if (art) all &= move_table(rom, PAINTING, put_image(o, art + (wide - 256) / 2, wide, 32, 28, color)) == 2;
+    all &= move_table(rom, SHIELD, put_image(o, badge, 48, 6, 7, color)) == 1;
+    all &= move_table(rom, PLAYERS_BADGE, put_image(o, year, 48, 6, 6, color)) == 1;
+    all &= move_table(rom, LETTERING, put_image(o, letters, LETTERS_W, LETTERS_W / 8, 6, color)) == 1;
+    all &= u16(rom + 0xFF1D0) == 0xBE01; rom[0xFF1D1] = 2;                  /* the lettering is narrower: a cell to the right */
+    /* What's said. The new words are as long as the old ones, because the game counts its way through the announcer's lines. */
+    all &= swap_words(rom, 0x4B5FE, "National Hockey League game", "PWHL women's hockey matchup");
+    all &= swap_words(rom, 0x1349C, "Stanley Cup Qualifier", "Walter Cup Qualifier ") & swap_words(rom, 0x134C2, "Stanley Cup Semifinal", "Walter Cup Semifinal ");
+    return all;
+}
+
 static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *))
 {
     static Glyph glyph[128]; Out o = { rom, CART }; uint32_t team[MAX_TEAMS], logo[MAX_TEAMS], ice[MAX_TEAMS], pics[MAX_TEAMS], at; int n = l->teams, all = 1;
@@ -512,6 +666,7 @@ static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *
     EVEN(); at = put_banners(&o, l, glyph, 0); if (!at) return 0; all &= move_table(rom, BITMAPS, at) > 0;
     /* The playoffs' brackets. They can't be reached, but the game may look, so every seat holds a real team. */
     EVEN(); at = o.at; for (int i = 0; i < 32 * 16; i++) put8(&o, (uint32_t)(i % n)); all &= move_table(rom, SEATS, at) > 0;
+    all &= put_title(&o, glyph, picture);
     EVEN(); fix_code(&o, l);
     if (o.at > CART + COPIED) return fail(l, "this league is too big");
     for (int t = 0; t < n; t++) {
