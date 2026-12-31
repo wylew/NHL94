@@ -656,7 +656,7 @@ static void scoreboard(int lit, const char *clock)
     for (int g = 0; g < 2; g++) {
         static const char *const STATE[] = { "NO ROM", "BUILD", "UPDATE", "READY" }; const C light[] = { DIM, GOLD, GOLD, GREEN };
         int x = g ? 208 : 84, pw = lit == PWHL, on = lit < 0 || lit == g || pw, state = s_state[pw ? PWHL : g];
-        sign(x, 16, 92, pw ? g ? "Detroit" : "Seattle" : SHORT[g], on ? SIDE[g + 2 * pw] : COAL, on ? WHITE : GRAY);
+        sign(x, 16, 92, pw ? g ? "Clutch" : "Torrent" : SHORT[g], on ? SIDE[g + 2 * pw] : COAL, on ? WHITE : GRAY);
         box(x + 25, 33, 42, 11, BLACK); centred(x + 25, 42, 35, STATE[state], light[state]);
     }
     metal(170, 30, 44, 12); big_centred(170, 44, 32, clock, GOLD);

@@ -13,7 +13,7 @@ Edit the spreadsheets, then either:
 
 | File | What's in it |
 |---|---|
-| `teams.csv` | Names, arena, team rating, name banner. The first two are on the setup screen at the start, and the first is home |
+| `teams.csv` | Names, arena, team rating, banner colors. The banners show the nickname, and the menus the city, as the game has always done. The first two are on the setup screen at the start, and the first is home |
 | `colors.csv` | Home and away jerseys, as `RRGGBB` |
 | `goalies.csv`, `players.csv` | Number, name, hand, weight, and ratings from 0 to 6 |
 | `lines.csv` | The eight sets of lines, by jersey number |
@@ -21,6 +21,17 @@ Edit the spreadsheets, then either:
 A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at most. There's room for 28 teams. Accents are fine here, and are left off in the game. Names over 19 letters are shortened to an initial.
 
 `python3 tools/check_league.py your-rom.bin` reads everything back out of the finished tables and compares it. Run it after any change.
+
+## Logos
+
+The logos belong to the league, so they aren't in the app or in this repo. You add your own copies, and the game shrinks them to 48 x 48 and the console's colors as it starts.
+
+- **Linux:** open the launcher once, then run `tools/get_logos.sh /path/to/NHL94-files`. It downloads them from the league's website.
+- **By hand, or on Android:** save them as `DET.png` and `SEA.png` in `data/pwhl/roster/logos/`. That's inside `NHL94-files` on Linux, and `Android/data/io.github.wylew.nhl94/files` on Android, where you may need a computer and a USB cable to reach it.
+
+They show on the setup and matchup screens and at centre ice. A `.jpg` works too, and a plain background is taken away. Without a logo, a team has a puck with its letters.
+
+To touch one up, save it at exactly 48 x 48 and it's used dot for dot. `SEA-ice.png`, 48 x 32, is used at centre ice instead of the logo. The ice only has the home jersey's colors.
 
 ## Where the numbers come from
 
@@ -33,7 +44,7 @@ A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at
 
 ## Not done yet
 
-- The other ten teams, logos and photos. For now there's a puck with each team's letters, and the cartridge's blank photos.
+- The other ten teams, and photos. For now they're the cartridge's blank ones.
 - Playoffs. The game's bracket needs 16 teams, so those play modes are skipped.
 - The scores from around the league are made up by the game. With two teams, they sometimes play themselves.
 - The title screen and the player sprites are the cartridge's.
@@ -45,4 +56,4 @@ A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at
 
 Where the tables are and what's in them comes from the NHL '94 community, above all abdulahmad's [NHL94Genesis](https://github.com/abdulahmad/NHL94Genesis) and [C port](https://github.com/abdulahmad/NHL94Genesis-C-Port). The code here is our own.
 
-This is a fan project with no connection to the PWHL or its teams. Please don't add their logos or photos to this repo.
+This is a fan project with no connection to the PWHL or its teams. Please don't add their logos or photos to this repo. `third_party/stb_image.h`, which reads the pictures, is by Sean Barrett and in the public domain.

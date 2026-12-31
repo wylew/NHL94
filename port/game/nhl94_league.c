@@ -27,7 +27,8 @@ typedef struct {
     int rating, offense, defense, players, count[3];            /* goalies, forwards, defense */
     Player player[MAX_PLAYERS];
     uint8_t line[8][8], has_line[8], has_kit[2];
-    uint16_t kit[2][16];
+    uint16_t kit[2][16], logo_color[11];
+    int has_logo; uint8_t logo[48 * 48], ice[48 * 32];
 } Team;
 typedef struct { Team team[MAX_TEAMS]; int teams; char *why; size_t why_size; const char *file; int row; } League;
 
@@ -324,7 +325,8 @@ static uint32_t put_banners(Out *o, League *l, const Glyph glyph[128], int arena
             int edge = arena ? !y || !x ? 1 : y == 15 || x == 87 ? 4 : y == 1 || x == 1 ? 2 : y == 14 || x == 86 ? 3 : 0 : !y || !x || y == 15 || x == 87 ? 5 : y == 1 || x == 1 || y == 14 || x == 86 ? 6 : 0;
             p[y * 88 + x] = (uint8_t)(edge ? edge : arena ? half[y > 7][(x + y) & 1] : y > 7 ? 2 : 1);
         }
-        write_name(p, 88, 14, glyph, m->city, (88 - name_wide(glyph, m->city)) / 2, 3, 1, arena ? 1 : 5, arena ? 4 : 6);
+        const char *name = name_wide(glyph, m->nick) <= 82 ? m->nick : m->city;
+        write_name(p, 88, 14, glyph, name, (88 - name_wide(glyph, name)) / 2, 3, 1, arena ? 1 : 5, arena ? 4 : 6);
     }
     put32(o, 10 + (uint32_t)tiles * 32); put32(o, 10 + (uint32_t)tiles * 32 + 0x80); put16(o, (uint32_t)tiles);
     for (int y = 0; y < l->teams * 2; y++) for (int x = 0; x < 11; x++) put_tile(o, px, 88, x, y);
@@ -334,11 +336,21 @@ static uint32_t put_banners(Out *o, League *l, const Glyph glyph[128], int arena
     return start;
 }
 
-/* Until there are real logos: a puck in the home colors with the team's letters across it. */
+/* Without a logo of its own: a puck in the home colors with the team's letters across it. */
 enum { L_INK = 5, L_DARK, L_MAIN, L_RING, L_EDGE };       /* the first two are also the setup banner's lettering */
+static uint32_t put_picture(Out *o, const uint8_t *px)
+{
+    uint32_t start = o->at;
+    put32(o, 10 + 36 * 32); put32(o, 10 + 36 * 32); put16(o, 36);
+    for (int i = 0; i < 36; i++) put_tile(o, px, 48, i % 6, i / 6);
+    put16(o, 6); put16(o, 6);
+    for (uint32_t i = 0; i < 36; i++) put16(o, 0x2000u | i);
+    return start;
+}
 static uint32_t put_logo(Out *o, const Team *t, const Glyph glyph[128])
 {
-    uint8_t px[48 * 48]; uint32_t start = o->at;
+    uint8_t px[48 * 48];
+    if (t->has_logo) return put_picture(o, t->logo);
     for (int y = 0; y < 48; y++) for (int x = 0; x < 48; x++) {
         int d = (2 * x - 47) * (2 * x - 47) + (2 * y - 47) * (2 * y - 47);
         px[y * 48 + x] = (uint8_t)(d > 47 * 47 ? 0 : d > 44 * 44 ? L_EDGE : d > 37 * 37 ? L_RING : d > 34 * 34 ? L_EDGE : L_MAIN);
@@ -346,17 +358,14 @@ static uint32_t put_logo(Out *o, const Team *t, const Glyph glyph[128])
     int wide = name_wide(glyph, t->abbr), big = wide * 2 <= 47 ? 2 : 1;
     for (int x = 0; x < 48; x++) if (big == 2) for (int y = 14; y < 34; y++) if (px[y * 48 + x]) px[y * 48 + x] = y == 14 || y == 33 ? L_EDGE : L_MAIN;
     write_name(px, 48, 48, glyph, t->abbr, (48 - wide * big) / 2, 24 - 4 * big, big, L_INK, L_DARK);
-    put32(o, 10 + 36 * 32); put32(o, 10 + 36 * 32); put16(o, 36);
-    for (int i = 0; i < 36; i++) put_tile(o, px, 48, i % 6, i / 6);
-    put16(o, 6); put16(o, 6);
-    for (uint32_t i = 0; i < 36; i++) put16(o, 0x2000u | i);
-    return start;
+    return put_picture(o, px);
 }
-/* The letters at centre ice, 48 x 32, in the home jersey's colors. */
+/* The logo or letters at centre ice, 48 x 32, in the home jersey's colors. */
 static uint32_t put_ice(Out *o, const Team *t, const Glyph glyph[128])
 {
     uint8_t px[48 * 32] = { 0 }; uint32_t start = o->at; int wide = name_wide(glyph, t->abbr), big = wide * 2 <= 47 ? 2 : 1;
-    write_name(px, 48, 32, glyph, t->abbr, (48 - wide * big) / 2, 16 - 4 * big, big, 12, 9);
+    if (t->has_logo) memcpy(px, t->ice, sizeof px);
+    else write_name(px, 48, 32, glyph, t->abbr, (48 - wide * big) / 2, 16 - 4 * big, big, 12, 9);
     put32(o, 0); put32(o, 0); put16(o, 24);
     for (int i = 0; i < 24; i++) put_tile(o, px, 48, i % 6, i / 6);
     return start;
@@ -432,13 +441,27 @@ static int is_cartridge(const uint8_t *r)
     return 1;
 }
 
+/* A logo has 11 colors: white and black, which the setup screen's lettering shares, and 9 of its own. */
+static void get_logo(Team *t, int (*picture)(const char *, int, Picture *))
+{
+    Picture p, ice; static const uint8_t USE[] = { 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13 }; uint16_t home[sizeof USE];
+    if (!picture || !picture(t->abbr, 0, &p)) return;
+    t->logo_color[0] = 0xEEE; t->logo_color[1] = 0x000;
+    nhl94_picture_fit(&p, t->logo, 48, 48, t->logo_color, 2, 11, 5);
+    int own = picture(t->abbr, 1, &ice);
+    for (size_t i = 0; i < sizeof USE; i++) home[i] = t->kit[0][USE[i]];
+    nhl94_picture_fit(own ? &ice : &p, t->ice, 48, 32, home, (int)sizeof USE, (int)sizeof USE, 1);
+    for (int i = 0; i < 48 * 32; i++) if (t->ice[i]) t->ice[i] = USE[t->ice[i] - 1];
+    t->has_logo = 1; free(p.rgba); if (own) free(ice.rgba);
+}
+
 static int build(uint8_t *rom, League *l)
 {
     static Glyph glyph[128]; Out o = { rom, CART }; uint32_t team[MAX_TEAMS], logo[MAX_TEAMS], ice[MAX_TEAMS], pics[MAX_TEAMS], at; int n = l->teams, all = 1;
     l->row = 0;
     if (!is_cartridge(rom)) return fail(l, "this needs the original NHL '94 cartridge, USA and Europe");
     cut_letters(rom, glyph);
-    for (int t = 0; t < n; t++) for (const char *s = l->team[t].city; *s; s++) { Glyph g; if (!glyph_for(glyph, *s, &g)) return fail(l, "the banners have no letter %c, in %s", *s, l->team[t].city); }
+    for (int t = 0; t < n; t++) for (const char *s = l->team[t].nick; *s; s++) { Glyph g; if (!glyph_for(glyph, *s, &g)) return fail(l, "the banners have no letter %c, in %s", *s, l->team[t].nick); }
 #define EVEN() (o.at += o.at & 1)
 #define TABLE(which, ...) do { EVEN(); at = o.at; for (int t = 0; t < n; t++) { __VA_ARGS__; } all &= move_table(rom, which, at) > 0; } while (0)
     for (int t = 0; t < n; t++) {
@@ -459,7 +482,7 @@ static int build(uint8_t *rom, League *l)
         const uint16_t *k = l->team[t].kit[0]; uint16_t a = k[12], b = (k[10] & 15) + (k[10] >> 4 & 15) + (k[10] >> 8) > 20 ? k[13] : k[10];
         for (int side = 0; side < (which ? 1 : 2); side++) {
             const uint16_t c[16] = { 0xEE8, side ? 0xEE8 : a, side ? 0xEE8 : b, side ? a : 0xEE8, side ? b : 0xEE8, 0xEEE, 0x000, a, k[10], k[9], 0xEE8, 0xEE8, 0xEE8, 0xEE8, 0xEE8, 0xEE8 };
-            for (int i = 0; i < 16; i++) put16(&o, c[i]);
+            for (int i = 0; i < 16; i++) put16(&o, i >= 5 && l->team[t].has_logo ? l->team[t].logo_color[i - 5] : c[i]);
         }
     });
     EVEN(); at = put_banners(&o, l, glyph, 1); if (!at) return 0; all &= move_table(rom, BLOCKS, at) > 0;
@@ -475,7 +498,7 @@ static int build(uint8_t *rom, League *l)
     return 1;
 }
 
-int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], char *why, size_t why_size)
+int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *, int, Picture *), char *why, size_t why_size)
 {
     League *l = calloc(1, sizeof *l); Csv *c = malloc(sizeof *c); uint8_t *copy = malloc(CART + SPACE); int teams = 0;
     if (l && c && copy) {
@@ -485,6 +508,7 @@ int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], char 
         if (ok) { open_csv(l, c, LEAGUE_GOALIES, text[LEAGUE_GOALIES]); ok = read_people(l, c, 1); }
         if (ok) { open_csv(l, c, LEAGUE_PLAYERS, text[LEAGUE_PLAYERS]); ok = read_people(l, c, 0); }
         if (ok) { open_csv(l, c, LEAGUE_LINES, text[LEAGUE_LINES]); ok = read_lines(l, c) && check(l); }
+        for (int t = 0; ok && t < l->teams; t++) get_logo(&l->team[t], picture);
         /* on a copy, so a problem halfway leaves the real one as it was */
         if (ok) { memcpy(copy, rom, CART); memset(copy + CART, 0xFF, SPACE); if (build(copy, l)) { memcpy(rom, copy, CART + SPACE); teams = l->teams; } }
     }

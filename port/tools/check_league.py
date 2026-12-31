@@ -19,7 +19,7 @@ int main(int n, char **a)
     const char *text[5]; char why[300]; FILE *f = fopen(a[1], "rb"); if (!f || !fread(rom, 1, sizeof rom, f)) return 9;
     fclose(f); memcpy(was, rom, sizeof rom);
     for (int i = 0; i < 5; i++) { char *s = calloc(1, 1 << 18); f = fopen(a[2 + i], "rb"); if (!f) return 9; if (!fread(s, 1, (1 << 18) - 1, f)) s[0] = 0; fclose(f); text[i] = s; }
-    int teams = nhl94_league_apply(rom, text, why, sizeof why);
+    int teams = nhl94_league_apply(rom, text, NULL, why, sizeof why);
     if (!teams) { printf("%s\n", why); return memcmp(rom, was, sizeof rom) ? 8 : 1; }
     f = fopen(a[7], "wb"); fwrite(rom, 1, 0x120000, f); return fclose(f);
 }'''
@@ -37,7 +37,7 @@ def plain(s):
 
 with tempfile.TemporaryDirectory() as d:
     open(f"{d}/main.c", "w").write(MAIN)
-    subprocess.run(["cc", "-O1", "-g", "-Wall", "-Wextra", "-fsanitize=address,undefined", f"-I{HERE}/game", f"{d}/main.c", f"{HERE}/game/nhl94_league.c", "-o", f"{d}/build"], check=True)
+    subprocess.run(["cc", "-O1", "-g", "-Wall", "-Wextra", "-fsanitize=address,undefined", f"-I{HERE}/game", f"{d}/main.c", f"{HERE}/game/nhl94_league.c", f"{HERE}/game/nhl94_picture.c", "-o", f"{d}/build"], check=True)
 
     def build(changed=None, text=None):
         paths = []
