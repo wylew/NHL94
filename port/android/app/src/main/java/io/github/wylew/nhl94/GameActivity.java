@@ -13,21 +13,25 @@ import java.io.File;
 
 /** A game. Runs in its own process, so it always starts fresh. */
 public class GameActivity extends ScreenActivity {
-    private File folder;
+    private File folder, rom;
     private TouchControls touch;
 
     @Override
     protected String[] getLibraries() { return new String[] { "SDL2", "nhl94" }; }
 
     @Override
-    protected String[] getArguments() { return new String[] { new File(folder, "rom.bin").getPath(), "--no-launcher" }; }
+    protected String[] getArguments() { return new String[] { rom.getPath(), "--no-launcher" }; }
 
     @Override
     protected void onCreate(Bundle state) {
-        String game = "nhl26".equals(getIntent().getStringExtra("game")) ? "nhl26" : "nhl94";
+        String asked = getIntent().getStringExtra("game"), game = "nhl26".equals(asked) || "pwhl".equals(asked) ? asked : "nhl94";
+        boolean pwhl = game.equals("pwhl");                             // the original cartridge, given other teams as it starts
         folder = new File(getExternalFilesDir(null), "data/" + game);
+        folder.mkdirs();
+        rom = new File(pwhl ? new File(folder.getParentFile(), "nhl94") : folder, "rom.bin");
         try {
             Os.setenv("GENESIS_USER_DIR", folder.getPath(), true);      // saves and settings
+            if (pwhl) Os.setenv("NHL94_LEAGUE", "pwhl", true); else Os.unsetenv("NHL94_LEAGUE");
             Os.setenv("NHL94_LAUNCHER", "1", true);                     // the menu says "Quit to launcher"
         } catch (ErrnoException e) { throw new RuntimeException(e); }
         super.onCreate(state);

@@ -1,0 +1,8 @@
+# start: how often she starts, 1 to 15. Ratings 0 to 6. weight in pounds (a guess, the league doesn't publish it).
+team,number,name,hand,weight,start,agility,speed,def_awareness,puck_control,stick_right,stick_left,glove_right,glove_left
+DET,20,Andrea Brändli,L,146,13,2,3,2,2,2,2,2,2
+DET,1,Michelle Pasiechnyk,L,159,3,2,3,2,2,2,2,2,2
+DET,32,Alice Philbert,L,146,1,2,3,2,2,2,2,2,2
+SEA,83,Hannah Murphy,L,164,13,5,3,5,2,5,5,5,5
+SEA,1,Gabriella Durante,L,173,3,2,3,2,2,2,2,2,2
+SEA,70,Carly Jackson,L,141,1,2,3,2,2,2,2,2,2

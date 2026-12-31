@@ -50,8 +50,11 @@ typedef struct { const char *id, *name, *detail, *more; uint32_t crc; long size;
 static const Game GAMES[] = {
     { "nhl94", "NHL Hockey '94", "The original cartridge", "USA and Europe release", 0x9438F5DDu, 1048576 },
     { "nhl26", "NHL 2026 - 94 Edition", "Community ROM hack, v5.1W", "Current NHL teams and rosters", 0xA9A06B92u, 3145728 },
+    { "pwhl", "PWHL - 94 Edition", "Detroit and Seattle, 2026-27", "Plays from your NHL '94 ROM", 0, 0 },
 };
 #define GAMES_N LEN(GAMES)
+enum { PWHL = 2 };
+#define ROM_OF(g) ((g) == PWHL ? 0 : (g))     /* the PWHL has no ROM of its own: it's the cartridge, given other teams as it starts */
 enum { NO_ROM, NOT_BUILT, OUTDATED, READY };
 static int s_state[GAMES_N];
 
@@ -421,7 +424,8 @@ static void check_games(void)
 {
     for (int g = 0; g < GAMES_N; g++) {
         char path[PATH + 64], cmd[PATH * 2];
-        snprintf(path, sizeof path, "%s/data/%s/rom.bin", s_home, GAMES[g].id);
+        snprintf(path, sizeof path, "%s/data/%s/rom.bin", s_home, GAMES[ROM_OF(g)].id);
+        if (g == PWHL && !READY_MADE) { s_state[g] = NO_ROM; continue; }       /* converted code can't be given other teams */
         if (access(path, R_OK)) { s_state[g] = NO_ROM; continue; }
         if (READY_MADE) { s_state[g] = READY; continue; }
         snprintf(path, sizeof path, "%s/data/%s/NHL94", s_home, GAMES[g].id);
@@ -589,6 +593,7 @@ static int s_dir_x, s_dir_y;
 static void play(int g)
 {
     if (s_state[g] != READY) { start_build(g, NULL, 1); return; }
+    char own[PATH + 32]; snprintf(own, sizeof own, "%s/data/%s", s_home, GAMES[g].id); mkdir(own, 0755);
     if (PHONE) { java("play", GAMES[g].id); return; }
     pid_t p = fork();
     if (!p) {
@@ -597,7 +602,8 @@ static void play(int g)
         int log = open("game.log", O_WRONLY | O_CREAT | O_TRUNC, 0644); dup2(log, 1); dup2(log, 2);
         setenv("NHL94_LAUNCHER", "1", 1);      /* its menu says "Quit to launcher" */
         if (s_player) {
-            char rom[PATH + 48]; snprintf(rom, sizeof rom, "%s/rom.bin", dir);
+            char rom[PATH + 48]; snprintf(rom, sizeof rom, "%s/data/%s/rom.bin", s_home, GAMES[ROM_OF(g)].id);
+            if (g == PWHL) setenv("NHL94_LEAGUE", "pwhl", 1); else unsetenv("NHL94_LEAGUE");
             setenv("GENESIS_USER_DIR", dir, 1); execl(s_player, s_player, rom, "--no-launcher", (char *)NULL); _exit(127);
         }
         execl("./NHL94", "./NHL94", "rom.bin", "--no-launcher", (char *)NULL); _exit(127);
@@ -621,7 +627,7 @@ enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main 
 #define FIRST_SET (PHONE ? 2 : 0)       /* fullscreen and window size mean nothing on a phone */
 #define SET_ROWS (SETTINGS_N - FIRST_SET + !PHONE)                  /* with the applications menu at the end */
 #define HELP_PAGES 3
-static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026" };
+static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026", "PWHL" };
 static int s_page, s_sel, s_help;
 
 static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
@@ -641,17 +647,17 @@ static void go(int page)
 static void sign(int x, int y, int w, const char *s, C back, C ink) { metal(x, y, w, 13); box(x, y, w, 13, back); big_centred(x, w, y + 3, s, ink); }
 static void arrow(int x, int y, int up) { for (int k = 0; k < 4; k++) box(x + (up ? 3 - k : k), y + k, (up ? k : 3 - k) * 2 + 1, 1, WHITE); }
 
-/* The scoreboard hangs from the roof. lit is the game being talked about, or -1 for both. */
+/* The scoreboard hangs from the roof. lit is the game being talked about, or -1 for the first two. The PWHL gets both signs, for its two teams. */
 static void scoreboard(int lit, const char *clock)
 {
-    static const C SIDE[2] = { { 176, 32, 40, 255 }, { 32, 56, 176, 255 } };
+    static const C SIDE[4] = { { 176, 32, 40, 255 }, { 32, 56, 176, 255 }, { 32, 104, 104, 255 }, { 150, 24, 32, 255 } };
     for (int i = 0; i < 2; i++) { box(98 + i * 184, 0, 1, 9, GRAY); box(102 + i * 184, 0, 1, 9, DARK); }
     metal(78, 14, 228, 74); box(78, 14, 228, 74, GRAY); box(78, 14, 228, 1, PALE);
     for (int g = 0; g < 2; g++) {
         static const char *const STATE[] = { "NO ROM", "BUILD", "UPDATE", "READY" }; const C light[] = { DIM, GOLD, GOLD, GREEN };
-        int x = g ? 208 : 84, on = lit < 0 || lit == g;
-        sign(x, 16, 92, SHORT[g], on ? SIDE[g] : COAL, on ? WHITE : GRAY);
-        box(x + 25, 33, 42, 11, BLACK); centred(x + 25, 42, 35, STATE[s_state[g]], light[s_state[g]]);
+        int x = g ? 208 : 84, pw = lit == PWHL, on = lit < 0 || lit == g || pw, state = s_state[pw ? PWHL : g];
+        sign(x, 16, 92, pw ? g ? "Detroit" : "Seattle" : SHORT[g], on ? SIDE[g + 2 * pw] : COAL, on ? WHITE : GRAY);
+        box(x + 25, 33, 42, 11, BLACK); centred(x + 25, 42, 35, STATE[state], light[state]);
     }
     metal(170, 30, 44, 12); big_centred(170, 44, 32, clock, GOLD);
     metal(84, 48, 216, 40);
@@ -677,7 +683,8 @@ static void draw_home(void)
     else if (g >= 0) {
         static const char *const NEED[] = { "Add your own ROM file to play it.", "Your ROM is here. Building it takes about 2 minutes.", "An update is ready to build.", NULL };
         centred(84, 216, 52, GAMES[g].detail, WHITE); centred(84, 216, 62, GAMES[g].more, SOFT);
-        if (NEED[s_state[g]]) wrapped(90, 72, 204, NEED[s_state[g]], GOLD, 1);
+        if (g == PWHL && !s_state[g]) wrapped(90, 72, 204, READY_MADE ? "Add your NHL '94 ROM to play it." : "Only in the AppImage and the Android app.", GOLD, 1);
+        else if (NEED[s_state[g]]) wrapped(90, 72, 204, NEED[s_state[g]], GOLD, 1);
         else if (PHONE) wrapped(90, 74, 204, "Select opens settings while you play", CYAN, 1);
         else { snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key"); centred(84, 216, 76, t, CYAN); }
     } else {
@@ -728,7 +735,7 @@ static void draw_roms(void)
     setup("ROM Files");
     if (PHONE) {
         int y = wrapped(56, 42, 272, "Choose the .bin or .md file on this device. A .zip with the ROM inside works too. The app keeps its own copy, so you can move or delete the file afterwards.", WHITE, 0) + 5;
-        for (int g = 0; g < GAMES_N; g++) { big(56, y, GAMES[g].name, WHITE); text(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
+        for (int g = 0; g < PWHL; g++) { big(56, y, GAMES[g].name, WHITE); text(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
         metal(100, 122, 184, 24); box(100, 122, 184, 24, COAL); big_centred(100, 184, 130, "Choose a File", WHITE); if (!s_touch) cursor(100, 122, 184, 24);
         spot(92, 114, 200, 40, ID_ROW); help_line("The app comes without any games in it.", WHITE); return;
     }
@@ -874,7 +881,7 @@ static void click_row(int x)        /* x is where it was clicked, or -1 for a bu
 {
     s_note[0] = 0;
     if (s_page == HOME) {
-        if (s_sel < GAMES_N) { int g = s_sel; if (s_state[g] != NO_ROM) { play(g); return; } go(ROMS); if (!PHONE) for (int i = s_files_n - 1; i >= 0; i--) if (s_files[i].kind == ROM_GOOD && s_files[i].game == g) choose(lead() + i); }
+        if (s_sel < GAMES_N) { int g = s_sel; if (s_state[g] != NO_ROM) { play(g); return; } if (g == PWHL && !READY_MADE) return; go(ROMS); if (!PHONE) for (int i = s_files_n - 1; i >= 0; i--) if (s_files[i].kind == ROM_GOOD && s_files[i].game == ROM_OF(g)) choose(lead() + i); }
         else if (s_sel == TO_QUIT) s_quit = 1; else go(ROMS + s_sel - TO_ROMS);
     } else if (s_page == SETTINGS) {
         int i = s_sel + FIRST_SET;

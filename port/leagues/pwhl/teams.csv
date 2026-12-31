@@ -1,0 +1,6 @@
+# A row a team, in menu order. The first two are on the setup screen when the game starts. The first team is home.
+# offense, defense: 0-7, for games the computer only simulates. banner: the two halves of the name banner, in colors the
+# game has everywhere: black navy blue green darkgreen gold orange rust maroon, or two of them with a + for a checkered mix.
+team,city,nickname,arena,rating,offense,defense,banner_top,banner_bottom
+DET,Detroit,Clutch,Little Caesars Arena,63,3,3,black,maroon
+SEA,Seattle,Torrent,Climate Pledge Arena,76,4,2,darkgreen,darkgreen+navy

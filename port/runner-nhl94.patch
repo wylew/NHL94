@@ -1,5 +1,5 @@
 diff --git a/runner/glue.c b/runner/glue.c
-index 9678eef..eec7ceb 100644
+index 9678eef..36c435c 100644
 --- a/runner/glue.c
 +++ b/runner/glue.c
 @@ -531,6 +531,9 @@ int genesis_force_interp(void) {
@@ -12,6 +12,15 @@ index 9678eef..eec7ceb 100644
          if (v) fprintf(stderr, "[FORCE_INTERP] enabled — m68k_interp drives the game\n");
      }
      return v;
+@@ -1423,6 +1426,8 @@ void glue_init(const cc_u8l *rom_bytes, cc_u32l rom_byte_len)
+     if (rom_bytes && rom_byte_len) {
+         cc_u32l copy_len = rom_byte_len < sizeof(g_rom) ? rom_byte_len : sizeof(g_rom);
+         memcpy(g_rom, rom_bytes, copy_len);
++        extern void game_rom_loaded(uint8_t *rom) __attribute__((weak));   /* Optional game hook: change it before anything runs */
++        if (game_rom_loaded) game_rom_loaded(g_rom);
+     }
+ 
+ 
 diff --git a/runner/m68k_interp.c b/runner/m68k_interp.c
 index 1290d52..52ef692 100644
 --- a/runner/m68k_interp.c

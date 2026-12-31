@@ -2,7 +2,7 @@ name: Android app
 # Builds the app and tries it in an Android emulator. No game code or ROM is involved: the app has none in it.
 on:
   push:
-    branches: [main, playable]
+    branches: [main, playable, pwhl]
     tags: ['v*']        # a tag makes a release
     paths: ['port/**', '.github/workflows/android.yml']
   workflow_dispatch:

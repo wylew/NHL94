@@ -1,0 +1,7 @@
+# RRGGBB, matched to the nearest color the console has. The lighter and darker shades are made from these.
+# Read off descriptions of the 2026-27 jerseys, so they are close, not official.
+team,kit,jersey,stripe,trim,pants
+DET,home,222222,AAAAAA,CC0000,222222
+DET,away,EEEEEE,AAAAAA,CC0000,222222
+SEA,home,226666,EEEECC,88CCEE,224444
+SEA,away,EEEECC,226666,4488AA,224444

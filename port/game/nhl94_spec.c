@@ -7,10 +7,12 @@
 #include "genesis_runtime.h"
 #include "nhl94_video.h"
 #include "nhl94_actors.h"
+#include "nhl94_league.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern uint32_t m68k_read32(uint32_t addr);
 extern uint8_t  m68k_read8(uint32_t addr);
@@ -74,6 +76,39 @@ static void nhl94_call_vblank(void)
     recomp_call_addr(handler ? handler : 0x015E4Cu);
 }
 static void nhl94_call_hblank(void)      { recomp_call_addr(0x015E6Cu); }
+
+#ifdef NHL94_INTERPRET
+/* Another league: NHL94_LEAGUE=pwhl. Its files are built into the program (player/CMakeLists.txt), and any that's also in a
+ * roster folder next to the saves is read from there instead. Only here: a converted program has the cartridge's own
+ * addresses compiled into it. */
+#include "nhl94_league_data.h"
+static char *read_text(const char *path)
+{
+    FILE *f = fopen(path, "rb"); char *s = f ? malloc(0x40001) : NULL;
+    if (s) s[fread(s, 1, 0x40000, f)] = 0;
+    if (f) fclose(f);
+    return s;
+}
+void game_rom_loaded(uint8_t *rom)          /* the engine calls this when the ROM is in place and nothing has run yet */
+{
+    const char *league = getenv("NHL94_LEAGUE"), *dir = getenv("GENESIS_USER_DIR"), *text[LEAGUE_FILES]; char *own[LEAGUE_FILES] = { 0 }, why[300]; int any = 0, teams;
+    if (!league || strcmp(league, "pwhl")) return;
+    for (int i = 0; i < LEAGUE_FILES; i++) {
+        char path[4200]; snprintf(path, sizeof path, "%s/roster/%s", dir ? dir : ".", nhl94_league_files[i]);
+        own[i] = read_text(path); text[i] = own[i] ? own[i] : (const char *)NHL94_PWHL[i];
+        if (own[i]) { any = 1; fprintf(stderr, "[league] using %s\n", path); }
+    }
+    teams = nhl94_league_apply(rom, text, why, sizeof why);
+    if (!teams && any) {
+        fprintf(stderr, "[league] your roster folder has a problem, so the built-in rosters are used. %s\n", why);
+        for (int i = 0; i < LEAGUE_FILES; i++) text[i] = (const char *)NHL94_PWHL[i];
+        teams = nhl94_league_apply(rom, text, why, sizeof why);
+    }
+    for (int i = 0; i < LEAGUE_FILES; i++) free(own[i]);
+    if (!teams) { fprintf(stderr, "[league] %s\n", why); exit(1); }
+    fprintf(stderr, "[league] %d teams\n", teams);
+}
+#endif
 
 #undef NHL94_NAME
 #ifdef NHL94_INTERPRET
