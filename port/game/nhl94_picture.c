@@ -13,7 +13,7 @@ static uint16_t to_console(const float *c)
     for (int up = 0; up < 8; up++) {
         float off[3]; uint16_t v = 0; int fits = 1;
         for (int i = 0; i < 3; i++) { float x = c[i] * 7 / 255; int n = (int)x + (up >> i & 1); fits &= n <= 7; v |= (uint16_t)(n << (4 * i + 1)); off[i] = (float)n - x; }
-        float a = off[0] - off[1], b = off[1] - off[2], light = (off[0] + 2 * off[1] + off[2]) / 4, bad = a * a + b * b + 3 * light * light;
+        float a = off[0] - off[1], b = off[1] - off[2], light = (off[0] + 2 * off[1] + off[2]) / 4, bad = a * a + b * b + 1.2f * light * light;
         if (fits && bad < least) { least = bad; best = v; }
     }
     return best;
