@@ -12,6 +12,7 @@ tap() { read -r X Y <<<"$(python3 -c "
 s=min($W/384,$H/216); print(int(($W-384*s)/2+$1*s), int(($H-216*s)/2+$2*s))")"; adb shell input tap "$X" "$Y"; sleep 1.5; }
 
 adb root; sleep 3; adb wait-for-device
+sleep 60      # just after starting, the emulator is so busy that even its home screen stops responding
 adb install -r NHL94.apk
 adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
 adb logcat -c
@@ -77,9 +78,9 @@ tap 192 103; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }
-grep "ANR in" shots/logcat.txt && { echo "PROBLEM: something stopped responding"; problems=1; }
-for f in $(adb shell ls /data/anr | tr -d '\r'); do adb shell cat "/data/anr/$f" | grep -A 45 -E '^"(main|SDLThread|SDLActivity|RenderThread)"' | cut -c1-160 | head -200; done
-grep -E "F DEBUG   : +#0|F libc  |E AndroidRuntime|V SDL  |Process $APP|Killing .*$APP|Start proc .*$APP|START u0.*$APP" shots/logcat.txt | cut -c1-200 | tail -150
+grep "ANR in $APP" shots/logcat.txt && { echo "PROBLEM: something stopped responding"; problems=1; }
+for f in $(adb shell ls /data/anr | tr -d '\r'); do adb shell cat "/data/anr/$f" | grep -A 100000 "Cmd line: $APP" | grep -A 45 -E '^"(main|SDLThread|SDLActivity|RenderThread)"' | cut -c1-160 | head -200; done
+grep -E "F DEBUG   : +#0|F libc  |E AndroidRuntime|V SDL  |Process $APP|Killing .*$APP|Start proc .*$APP|START u0.*$APP" shots/logcat.txt | cut -c1-200 | tail -250
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 # A small contact sheet in the log, for when the pictures can't be downloaded.
 python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'

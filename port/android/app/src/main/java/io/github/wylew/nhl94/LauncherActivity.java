@@ -36,6 +36,13 @@ public class LauncherActivity extends ScreenActivity {
         runOnUiThread(() -> startActivity(new Intent(this, GameActivity.class).putExtra("game", game)));
     }
 
+    /**
+     * When Android restarts this screen, for example because the phone's colors changed, SDL ends launcher.c and then closes the screen.
+     * To Android the old and new screens are the same one, so that would close the app.
+     */
+    @Override
+    public void finish() { if (!isChangingConfigurations()) super.finish(); }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
