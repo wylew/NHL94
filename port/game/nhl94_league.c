@@ -415,9 +415,15 @@ static void fix_code(Out *o, const League *l)
     set32(r + 0x17C92, 0x00000001);
     set16(r + 0xF73E6, 0x7000); set16(r + 0xF73F2, 0x7001);
     for (int i = 0; i < 3; i++) { set16(r + 0xF73E8 + 2 * i, 0x4E71); set16(r + 0xF73F4 + 2 * i, 0x4E71); }
-    /* It also draws 16 other teams at random, for the playoffs' other games, and never takes one twice. With fewer than 18 it would
-     * look for ever, so let it repeat. */
-    if (n < 18) set16(r + 0x1803A, 0x4E71);
+    /* It also draws 16 other teams at random, for the scores from around the league, and never takes one twice. With fewer than 18 it
+     * would look for ever. So once every team has been drawn, start over with all of them. */
+    if (n < 18) {
+        uint32_t draw = o->at, all = (uint32_t)((1ull << n) - 1);
+        put16(o, 0x0C83); put32(o, all); put16(o, 0x6602); put16(o, 0x7600);               /* all of them? forget who's been drawn */
+        put16(o, 0x7000 | n); put16(o, 0x4EB9); put32(o, 0x11086); put16(o, 0x01C3);        /* a random one, marked as drawn */
+        put16(o, 0x66F4); put16(o, 0x4E75);                                                 /* taken already: another */
+        set16(r + 0x18032, 0x4EF9); set32(r + 0x18034, draw);
+    }
     /* The playoffs need 16 teams, so the play modes go straight from a regular game to a shootout: when the mode is changed, step by
      * -1 from the first (round to the last) and by +1 from the last (round to the first). */
     uint32_t change = 0xF7942, stub = o->at, past = change + 4 + u16(r + change + 4);

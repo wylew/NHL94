@@ -2,7 +2,7 @@
 
 The PWHL in the launcher is the original cartridge playing with other teams. As the game starts, its team tables are swapped in memory for ones made from the spreadsheets in `pwhl/`. Your ROM file isn't changed, and the PWHL has saves of its own.
 
-So far it's Detroit and Seattle, for single games and shootouts. The rosters are from December 31, 2026.
+It has all twelve teams of 2026-27 and nobody else, for single games and shootouts. The rosters are from December 31, 2026, injured players included.
 
 ## Changing it
 
@@ -27,7 +27,7 @@ A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at
 The logos belong to the league, so they aren't in the app or in this repo. You add your own copies, and the game shrinks them to 48 x 48 and the console's colors as it starts.
 
 - **Linux:** open the launcher once, then run `tools/get_logos.sh /path/to/NHL94-files`. It downloads them from the league's website.
-- **By hand, or on Android:** save them as `DET.png` and `SEA.png` in `data/pwhl/roster/logos/`. That's inside `NHL94-files` on Linux, and `Android/data/io.github.wylew.nhl94/files` on Android, where you may need a computer and a USB cable to reach it.
+- **By hand, or on Android:** save them as `SEA.png`, `DET.png` and so on, by the letters in `teams.csv`, in `data/pwhl/roster/logos/`. That's inside `NHL94-files` on Linux, and `Android/data/io.github.wylew.nhl94/files` on Android, where you may need a computer and a USB cable to reach it.
 
 They show on the setup and matchup screens and at centre ice. A `.jpg` works too, and a plain background is taken away. Without a logo, a team has a puck with its letters.
 
@@ -35,18 +35,25 @@ To touch one up, save it at exactly 48 x 48 and it's used dot for dot. `SEA-ice.
 
 ## Where the numbers come from
 
-`roster_source.csv`, `stats.csv` and `goalie_stats.csv` were copied from the league's website. `python3 tools/pwhl_ratings.py` turns them into `players.csv`, `goalies.csv` and `lines.csv`, and **replaces** those three. It prints the team ratings, which go into `teams.csv` by hand.
+`roster_source.csv` is who's on each team, from the league's website. The rest is worked out from it:
+
+1. `tools/pwhl_stats.py` fills in names, numbers and stats, and points out players who look to have changed teams. Move them in `roster_source.csv` by hand. Check the news first: in December 2026 the data was days behind on short contracts.
+2. `tools/pwhl_ratings.py` turns the stats into `players.csv`, `goalies.csv` and `lines.csv`, **replacing** them, and fills in the team ratings in `teams.csv`.
+
+This season counts for more than last season, and players with few games are pulled towards the average.
 
 - Skating isn't in the stats, so agility and speed are guesses from scoring and ice time.
 - The league doesn't publish weights, so those are guesses from height.
-- Two goalies have stats so far. The others start a little below average.
-- Jersey colors come from descriptions, and are close rather than exact.
+- Goalies without league games start a little below average.
+- Jersey colors come from the teams' color codes and descriptions. Which stripe is where is a guess.
+
+The stats are from the [SportsDataverse](https://github.com/sportsdataverse/fastRhockey-pwhl-data), under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) license. We added them up by season.
 
 ## Not done yet
 
-- The other ten teams, and photos. For now they're the cartridge's blank ones.
-- Playoffs. The game's bracket needs 16 teams, so those play modes are skipped.
-- The scores from around the league are made up by the game. With two teams, they sometimes play themselves.
+- Photos. For now they're the cartridge's blank ones.
+- Playoffs. The game's bracket is for 16 teams, and this league's is for 8, so those play modes are skipped.
+- The scores from around the league are made up by the game.
 - The title screen and the player sprites are the cartridge's.
 - The [converted build](../README.md#the-converted-build) can't play it, because its addresses are fixed when it's built.
 

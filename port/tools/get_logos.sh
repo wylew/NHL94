@@ -11,6 +11,16 @@ while read -r team file; do
   if curl -fsSL --retry 2 -o "$TO/.new" "https://assets.leaguestat.com/pwhl/logos/$file"; then mv "$TO/.new" "$TO/$team.${file##*.}"; echo "$team: done"
   else rm -f "$TO/.new"; echo "$team: couldn't download it"; fi
 done <<'LIST'
+BOS 1.png
 DET 10.png
+HAM 11.png
+MIN 2.jpg
+MTL 3.png
+NY 4.png
+OTT 5.png
+SJ 13.png
 SEA 8.png
+TOR 6.png
+VAN 9.png
+VGS 12.png
 LIST

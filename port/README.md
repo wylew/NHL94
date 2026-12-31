@@ -41,7 +41,7 @@ The same thing for phones and handhelds: the launcher, the drawing and the setti
 | NHL Hockey '94, USA and Europe | 1 MB | `9438F5DD` |
 | NHL 2026 - 94 Edition v5.1W, a community hack with current teams and rosters | 3 MB | `A9A06B92` |
 
-**PWHL** in the launcher plays from the first of these, with Detroit and Seattle in place of its teams. See [leagues](leagues/README.md).
+**PWHL** in the launcher plays from the first of these, with the twelve PWHL teams in place of its own. See [leagues](leagues/README.md).
 
 To add another to the apps, add its size and CRC32 to `GAMES` in `launcher/launcher.c`, then test it: a hack that moves the game's code may need more work. The converted build needs [more](#how-the-conversion-finds-code).
 

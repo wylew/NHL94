@@ -50,7 +50,7 @@ typedef struct { const char *id, *name, *detail, *more; uint32_t crc; long size;
 static const Game GAMES[] = {
     { "nhl94", "NHL Hockey '94", "The original cartridge", "USA and Europe release", 0x9438F5DDu, 1048576 },
     { "nhl26", "NHL 2026 - 94 Edition", "Community ROM hack, v5.1W", "Current NHL teams and rosters", 0xA9A06B92u, 3145728 },
-    { "pwhl", "PWHL - 94 Edition", "Detroit and Seattle, 2026-27", "Plays from your NHL '94 ROM", 0, 0 },
+    { "pwhl", "PWHL - 94 Edition", "All 12 teams, 2026-27", "Plays from your NHL '94 ROM", 0, 0 },
 };
 #define GAMES_N LEN(GAMES)
 enum { PWHL = 2 };

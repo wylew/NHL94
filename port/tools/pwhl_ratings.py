@@ -1,8 +1,9 @@
-"""Works out the players' ratings and first lines from the league's stats, and writes players.csv, goalies.csv and lines.csv.
+"""Works out the players' ratings and first lines from the league's stats, and writes players.csv, goalies.csv and lines.csv, and the
+team ratings in teams.csv.
 
   python3 tools/pwhl_ratings.py [leagues/pwhl]
 
-It replaces those three files, so edits made to them by hand are lost. Ratings are 0 to 6, spread the way the cartridge's
+It replaces the first three, so edits made to them by hand are lost. Ratings are 0 to 6, spread the way the cartridge's
 are: about 3 on average, and a 6 is rare. Skating isn't in the stats, so agility and speed are guesses from scoring and
 ice time. Players with few games are pulled towards the average. Weights aren't published: they are guesses from height."""
 import csv, os, sys
@@ -39,9 +40,8 @@ for p in people:
     p["group"] = p["pos"] if p["pos"] in "GD" else "F"
     for s in stats:
         if s["id"] == p["id"]:
-            m, sec = s["toi"].split(":")
             k, games = WEIGHT[s["season"]], int(s["games"])
-            p["min"] += k * games * (int(m) + int(sec) / 60)
+            p["min"] += k * float(s["minutes"])
             p["games"] += k * games
             for c in COUNTS:
                 p[c] += k * float(s[c])
@@ -83,15 +83,14 @@ for p in skaters:
     p["worth"] = z["ice"] + 0.7 * z["points"]
 
 goalie_stats = read("goalie_stats.csv")
+usual = sum(int(s["saves"]) for s in goalie_stats) / sum(int(s["shots_against"]) for s in goalie_stats)
 for p in people:
     if p["group"] == "G":
         mine = [s for s in goalie_stats if s["id"] == p["id"]]
-        faced = sum(WEIGHT[s["season"]] * int(s["shots_against"]) for s in mine)
-        saved = sum(WEIGHT[s["season"]] * int(s["shots_against"]) * float(s["save_pct"]) for s in mine)
-        pct = (saved + 250 * 0.915) / (faced + 250)                 # the league's usual, until there are more games
-        level = 2.7 + (pct - 0.915) * 160 + (0.8 if mine else -0.5)
+        faced, saved = (sum(WEIGHT[s["season"]] * int(s[c]) for s in mine) for c in ("shots_against", "saves"))
+        level = 3.0 + ((saved + 250 * usual) / (faced + 250) - usual) * 150 + (0.4 if faced > 100 else -0.6)
         a, b = max(1, min(6, round(level))), max(1, min(6, round(level - 0.4)))
-        p["worth"], p["start"] = sum(int(s["games"]) for s in mine) * 10 + level, 0
+        p["worth"] = 3 * level + sum(int(s["games"]) for s in mine if s["season"] == "2026-27") + 0.15 * sum(int(s["games"]) for s in mine if s["season"] != "2026-27")
         p["rating"] = [a, 3, a, 2, a, b, a, b]                      # agility speed def_awareness puck_control, saves: stick right left, glove right left
 
 players, goalies, lines = [], [], []
@@ -136,7 +135,20 @@ write("players.csv", "pos: F or D. Ratings 0 to 6. weight in pounds (a guess, th
        "stick_handling", "shot_accuracy", "endurance", "shoot_or_pass", "pass_accuracy", "aggressiveness"], players)
 write("lines.csv", "By jersey number. OFF: line changes off. SC1 SC2 CHK: the three lines. PP, PK: power play, penalty kill. X: the extra attacker.",
       ["team", "line", "G", "LD", "RD", "LW", "C", "RW", "X"], lines)
+score = {}
 for team in dict.fromkeys(p["team"] for p in people):
     best = [sum(p["rating"][:9]) / 9 for p in sorted((q for q in skaters if q["team"] == team), key=lambda q: -q["worth"])[:9]]
-    keep = max(p["rating"][0] for p in people if p["team"] == team and p["group"] == "G")
-    print(team, "team rating", round(25 + 12.5 * (0.7 * sum(best) / len(best) + 0.3 * keep)))
+    keep = max((p for p in people if p["team"] == team and p["group"] == "G"), key=lambda p: p["worth"])["rating"][0]
+    score[team] = sum(best) / len(best), keep
+low, high = (f(0.7 * a + 0.3 * b for a, b in score.values()) for f in (min, max))
+with open(f"{DIR}/teams.csv", encoding="utf-8") as f:
+    rows = f.read().split("\n")
+for i, row in enumerate(rows):
+    cell = row.split(",")
+    if cell[0] in score:                                            # from 55 to 85, best to worst
+        a, b = score[cell[0]]
+        cell[4:7] = [str(round(55 + 30 * (0.7 * a + 0.3 * b - low) / (high - low))), str(max(1, min(6, round(a * 2 - 4)))), str(max(1, min(6, round(6 - b * 0.8))))]
+        rows[i] = ",".join(cell)
+        print(cell[0], "rating", cell[4])
+with open(f"{DIR}/teams.csv", "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(rows))
