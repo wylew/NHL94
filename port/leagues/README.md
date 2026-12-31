@@ -22,16 +22,23 @@ A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at
 
 `python3 tools/check_league.py your-rom.bin` reads everything back out of the finished tables and compares it. Run it after any change.
 
-## Logos
+## Logos and photos
 
-The logos belong to the league, so they aren't in the app or in this repo. You add your own copies, and the game shrinks them to 48 x 48 and the console's colors as it starts.
+The logos belong to the league and the headshots to the league and its players, so they aren't in the app or in this repo. You add your own copies, and the game shrinks them to 48 x 48 as it starts: logos in the console's colors, photos in eight grays like the ones of 1993.
 
-- **Linux:** open the launcher once, then run `tools/get_logos.sh /path/to/NHL94-files`. It downloads them from the league's website.
-- **By hand, or on Android:** save them as `SEA.png`, `DET.png` and so on, by the letters in `teams.csv`, in `data/pwhl/roster/logos/`. That's inside `NHL94-files` on Linux, and `Android/data/io.github.wylew.nhl94/files` on Android, where you may need a computer and a USB cable to reach it.
+`tools/get_pictures.py` downloads them from the league's website to your computer. It only needs Python 3, and keeps pictures you already have.
 
-They show on the setup and matchup screens and at centre ice. A `.jpg` works too, and a plain background is taken away. Without a logo, a team has a puck with its letters.
+- **Linux:** open the launcher once, then run `python3 tools/get_pictures.py /path/to/NHL94-files`.
+- **Android:** run it on any computer. It makes `pwhl-pictures.zip`. Copy that to your phone, and pick it under ROM Files in the launcher.
+- **By hand:** put them in `data/pwhl/roster/`, inside `NHL94-files` on Linux or `Android/data/io.github.wylew.nhl94/files` on Android. A zip of your own works on Android too, if the files are named like this:
 
-To touch one up, save it at exactly 48 x 48 and it's used dot for dot. `SEA-ice.png`, 48 x 32, is used at centre ice instead of the logo. The ice only has the home jersey's colors.
+| File | What it is |
+|---|---|
+| `logos/SEA.png` | The logo, by the letters in `teams.csv`, for the setup and matchup screens and centre ice. A plain background is taken away |
+| `logos/SEA-ice.png` | 48 x 32, for centre ice instead of the logo. The ice only has the home jersey's colors |
+| `photos/SEA-25.jpg` | The photo of Seattle's number 25. A plain light background becomes a gray one |
+
+`.png` and `.jpg` both work. To touch one up, save it at exactly 48 x 48 and it's used dot for dot. Without a logo, a team has a puck with its letters, and without a photo, a player has the cartridge's blank one. Photos go by jersey number, so rename them if a player changes teams or numbers.
 
 ## Where the numbers come from
 
@@ -51,7 +58,6 @@ The stats are from the [SportsDataverse](https://github.com/sportsdataverse/fast
 
 ## Not done yet
 
-- Photos. For now they're the cartridge's blank ones.
 - Playoffs. The game's bracket is for 16 teams, and this league's is for 8, so those play modes are skipped.
 - The scores from around the league are made up by the game.
 - The title screen and the player sprites are the cartridge's.

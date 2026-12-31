@@ -89,7 +89,8 @@ static char *read_text(const char *path)
     if (f) fclose(f);
     return s;
 }
-/* roster/logos/SEA.png is Seattle's logo, and SEA-ice.png one drawn for centre ice. They're the player's own files: none are in the app. */
+/* roster/logos/SEA.png is Seattle's logo, SEA-ice.png one drawn for centre ice, and roster/photos/SEA-25.jpg the photo of her number 25.
+ * They're the player's own files: none are in the app. */
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
@@ -99,14 +100,15 @@ static char *read_text(const char *path)
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "../third_party/stb_image.h"
 #pragma GCC diagnostic pop
-static int find_picture(const char *team, int for_ice, Picture *p)
+static int s_pictures;
+static int find_picture(const char *name, Picture *p)
 {
     static const char *const TYPE[] = { "png", "jpg" }; const char *dir = getenv("GENESIS_USER_DIR"); int channels;
     for (int i = 0; i < 2; i++) {
-        char path[4200]; snprintf(path, sizeof path, "%s/roster/logos/%s%s.%s", dir ? dir : ".", team, for_ice ? "-ice" : "", TYPE[i]);
+        char path[4200]; snprintf(path, sizeof path, "%s/roster/%s.%s", dir ? dir : ".", name, TYPE[i]);
         FILE *f = fopen(path, "rb"); if (!f) continue;
         p->rgba = stbi_load_from_file(f, &p->w, &p->h, &channels, 4); fclose(f);
-        fprintf(stderr, "[league] %s %s\n", p->rgba ? "using" : "can't read", path);
+        if (!p->rgba) fprintf(stderr, "[league] can't read %s\n", path); else s_pictures++;
         if (p->rgba) return 1;
     }
     return 0;
@@ -128,7 +130,7 @@ void game_rom_loaded(uint8_t *rom)          /* the engine calls this when the RO
     }
     for (int i = 0; i < LEAGUE_FILES; i++) free(own[i]);
     if (!teams) { fprintf(stderr, "[league] %s\n", why); exit(1); }
-    fprintf(stderr, "[league] %d teams\n", teams);
+    fprintf(stderr, "[league] %d teams, %d pictures\n", teams, s_pictures);
 }
 #endif
 

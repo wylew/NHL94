@@ -21,7 +21,7 @@ int main(int n, char **a)
     for (int i = 0; i < 5; i++) { char *s = calloc(1, 1 << 18); f = fopen(a[2 + i], "rb"); if (!f) return 9; if (!fread(s, 1, (1 << 18) - 1, f)) s[0] = 0; fclose(f); text[i] = s; }
     int teams = nhl94_league_apply(rom, text, NULL, why, sizeof why);
     if (!teams) { printf("%s\n", why); return memcmp(rom, was, sizeof rom) ? 8 : 1; }
-    f = fopen(a[7], "wb"); fwrite(rom, 1, 0x120000, f); return fclose(f);
+    f = fopen(a[7], "wb"); fwrite(rom, 1, 0x180000, f); return fclose(f);
 }'''
 
 

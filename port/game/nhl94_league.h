@@ -4,8 +4,8 @@
 #include <stdint.h>
 #include "nhl94_picture.h"
 /* rom: the 4 MB the game sees, holding the 1 MB cartridge. text[]: the league's five files. Returns the number of teams, or 0
- * with the reason in why, and then the ROM is untouched. picture finds a team's own logo, or returns 0; it can be NULL. for_ice asks for
- * one made for centre ice. We free its pixels. */
+ * with the reason in why, and then the ROM is untouched. picture finds one of the player's own pictures, or returns 0; it can be NULL. The
+ * names are logos/SEA, logos/SEA-ice for one made for centre ice, and photos/SEA-25 by jersey number. We free its pixels. */
 enum { LEAGUE_TEAMS, LEAGUE_COLORS, LEAGUE_GOALIES, LEAGUE_PLAYERS, LEAGUE_LINES, LEAGUE_FILES };
 extern const char *const nhl94_league_files[LEAGUE_FILES];
-int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *team, int for_ice, Picture *out), char *why, size_t why_size);
+int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *name, Picture *out), char *why, size_t why_size);

@@ -734,7 +734,7 @@ static void draw_roms(void)
 {
     setup("ROM Files");
     if (PHONE) {
-        int y = wrapped(56, 42, 272, "Choose the .bin or .md file on this device. A .zip with the ROM inside works too. The app keeps its own copy, so you can move or delete the file afterwards.", WHITE, 0) + 5;
+        int y = wrapped(56, 42, 272, "Choose the .bin or .md file on this device. A .zip works too, with the ROM or with PWHL logos and photos inside. The app keeps its own copy.", WHITE, 0) + 5;
         for (int g = 0; g < PWHL; g++) { big(56, y, GAMES[g].name, WHITE); text(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
         metal(100, 122, 184, 24); box(100, 122, 184, 24, COAL); big_centred(100, 184, 130, "Choose a File", WHITE); if (!s_touch) cursor(100, 122, 184, 24);
         spot(92, 114, 200, 40, ID_ROW); help_line("The app comes without any games in it.", WHITE); return;
@@ -843,6 +843,10 @@ static void draw(void)
 /* ---- doing things ---- */
 static void use_rom(const char *path)
 {
+    int added = 0; const char *name = strrchr(path, '/'); char t[120];
+    if (PHONE && name && sscanf(name, "/pictures-%d.added", &added) == 1) {       /* LauncherActivity.java has put them in place */
+        snprintf(t, sizeof t, "Added %d PWHL logos and photos.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
+    }
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
     s_files_n = FILES - 1; add_file(path, path, 0);
     File f = s_files_n == FILES ? s_files[FILES - 1] : (File){ .kind = ROM_OTHER }; s_files_n = n; memcpy(&s_files[FILES - 1], keep, sizeof keep);

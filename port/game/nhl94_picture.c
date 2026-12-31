@@ -98,3 +98,67 @@ void nhl94_picture_fit(const Picture *p, uint8_t *out, int w, int h, uint16_t *c
     }
     free(px); free(dot);
 }
+
+/* The backdrop of a studio portrait: from the top and upper sides in, as long as it stays close to the color of the top corners. */
+static void find_backdrop(const uint8_t *px, uint8_t *back, int w, int h)
+{
+    const uint8_t *a = px, *b = px + (w - 1) * 4; int key[3], n = 0, *todo = malloc((size_t)w * (size_t)h * sizeof *todo);
+    if (!todo) return;
+    for (int k = 0; k < 3; k++) key[k] = (a[k] + b[k]) / 2;
+    if (abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]) < 90 && key[0] + key[1] + key[2] > 540) {
+        /* On its way it also takes in shadows on the backdrop: gray, not dark, and coming on softly. from is where it came from. */
+#define TRY(i, from) do { const uint8_t *q = px + (i) * 4, *f = px + (from) * 4; \
+            int high = q[0] > q[1] ? q[0] : q[1], low = q[0] < q[1] ? q[0] : q[1]; high = high > q[2] ? high : q[2]; low = low < q[2] ? low : q[2]; \
+            if (!back[i] && (q[3] < 128 || abs(q[0] - key[0]) + abs(q[1] - key[1]) + abs(q[2] - key[2]) < 75 || \
+                ((i) / w < h * 3 / 4 && high - low < 26 && low > 135 && abs(q[1] - f[1]) < 14))) { back[i] = 1; todo[n++] = (i); } } while (0)
+        for (int x = 0; x < w; x++) TRY(x, x);
+        for (int y = 0; y < h * 6 / 10; y++) { TRY(y * w, y * w); TRY(y * w + w - 1, y * w + w - 1); }
+        while (n) { int i = todo[--n], x = i % w, y = i / w; if (x) TRY(i - 1, i); if (x < w - 1) TRY(i + 1, i); if (y) TRY(i - w, i); if (y < h - 1) TRY(i + w, i); }
+        /* The edge of the hair is mixed with the light behind it. Take a little of that away too, or it glows. */
+        for (int ring = 0; ring < 1 + w / 90; ring++) {
+            n = 0;
+            for (int i = 0; i < w * h; i++) if (!back[i] && px[i * 4 + 1] > 120) { int x = i % w, y = i / w; if ((x && back[i - 1]) || (x < w - 1 && back[i + 1]) || (y && back[i - w]) || (y < h - 1 && back[i + w])) todo[n++] = i; }
+            while (n) back[todo[--n]] = 1;
+        }
+    }
+    free(todo);
+}
+
+void nhl94_picture_photo(const Picture *p, uint8_t out[48 * 48])
+{
+    static const uint8_t PLACE[8] = { 1, 7, 6, 5, 4, 3, 2, 0 };             /* black to white, as the cartridge numbers them */
+    static const uint8_t BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    enum { N = 48, S = 8 }; static float v[N * N], sharp[N * N], sorted[N * N]; static uint8_t is_back[N * N];
+    uint8_t *back = calloc((size_t)p->w * (size_t)p->h, 1); int own = p->w == N && p->h == N, count = 0;
+    if (back && !own) find_backdrop(p->rgba, back, p->w, p->h);
+    /* the face and shoulders: most of the width, from just above the hair */
+    float side = (float)(p->w < p->h ? p->w : p->h) * (own ? 1.0f : 0.88f), left = ((float)p->w - side) / 2, top = own ? 0 : side * 0.04f;
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        float sum = 0; int far = 0;
+        for (int j = 0; j < S; j++) for (int i = 0; i < S; i++) {
+            int X = (int)(left + side * ((float)x + ((float)i + 0.5f) / S) / N), Y = (int)(top + side * ((float)y + ((float)j + 0.5f) / S) / N);
+            X = X < p->w ? X : p->w - 1; Y = Y < p->h ? Y : p->h - 1;
+            const uint8_t *q = p->rgba + (Y * p->w + X) * 4;
+            if (q[3] < 128 || (back && back[Y * p->w + X])) { far++; sum += 0.30f + 0.28f * (float)y / N; }     /* lighter towards the floor */
+            else sum += (0.30f * (float)q[0] + 0.59f * (float)q[1] + 0.11f * (float)q[2]) / 255;
+        }
+        v[y * N + x] = sum / (S * S); is_back[y * N + x] = far > S * S / 2;
+        if (!is_back[y * N + x]) sorted[count++] = v[y * N + x];
+    }
+    free(back);
+    /* Use the whole range from black to white, but only a gentle stretch, so light and dark faces both stay true. */
+    float low = 0, gain = 1;
+    if (!own && count > 100) {
+        for (int i = 1; i < count; i++) { float t = sorted[i]; int j = i; for (; j && sorted[j - 1] > t; j--) sorted[j] = sorted[j - 1]; sorted[j] = t; }
+        low = sorted[count * 2 / 100]; gain = 0.96f / (sorted[count * 98 / 100] - low + 0.001f); if (gain > 1.25f) gain = 1.25f; if (gain < 1) gain = 1; low *= 0.8f;
+    }
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        float near = 0; int n = 0, i = y * N + x;
+        for (int j = y - 1; j <= y + 1; j++) for (int k = x - 1; k <= x + 1; k++) if (j >= 0 && j < N && k >= 0 && k < N) { near += v[j * N + k]; n++; }
+        sharp[i] = own || is_back[i] ? v[i] : (v[i] - low) * gain + 0.8f * (v[i] - near / (float)n);
+    }
+    for (int i = 0; i < N * N; i++) {
+        float dots = own ? 0 : ((float)BAYER[(i / N & 3) * 4 + (i & 3)] - 7.5f) / 16 * 0.8f; int g = (int)(sharp[i] * 7 + 0.5f + dots);
+        out[i] = PLACE[g < 0 ? 0 : g > 7 ? 7 : g];
+    }
+}

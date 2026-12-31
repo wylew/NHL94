@@ -14,14 +14,15 @@
 #include <string.h>
 
 #define CART 0x100000u
-#define SPACE 0x20000u          /* ours; one 128 KB block, which the console's video chip can copy from in one go */
+#define SPACE 0x80000u          /* ours, and well short of the battery save's addresses at 2 MB */
+#define COPIED 0x20000u         /* what the console's video chip copies has to be in the first 128 KB: it can't cross into the next */
 enum { MAX_TEAMS = 28, MAX_PLAYERS = 26, COLUMNS = 24 };
 enum { TEAM_LIST = 0x30E, SEATS = 0x5576, BLOCKS = 0xABA14, BITMAPS = 0xAFE12, LOGOS = 0xF86F2, MATCHUP = 0xF8BF4, PICTURES = 0xF92F4,
        RATINGS = 0xFE18E, SONGS = 0xFE5B0, ICE = 0xFEA74, LOGO_COLORS = 0xFF462 };
 
 const char *const nhl94_league_files[LEAGUE_FILES] = { "teams.csv", "colors.csv", "goalies.csv", "players.csv", "lines.csv" };
 
-typedef struct { char name[32]; int number, start; char pos; uint8_t rating[14]; } Player;
+typedef struct { char name[32]; int number, start; char pos; uint8_t rating[14]; uint32_t photo; } Player;
 typedef struct {
     char abbr[4], city[20], nick[16], arena[28], banner[2][24];
     int rating, offense, defense, players, count[3];            /* goalies, forwards, defense */
@@ -448,20 +449,39 @@ static int is_cartridge(const uint8_t *r)
 }
 
 /* A logo has 11 colors: white and black, which the setup screen's lettering shares, and 9 of its own. */
-static void get_logo(Team *t, int (*picture)(const char *, int, Picture *))
+static void get_logo(Team *t, int (*picture)(const char *, Picture *))
 {
     Picture p, ice; static const uint8_t USE[] = { 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13 }; uint16_t home[sizeof USE];
-    if (!picture || !picture(t->abbr, 0, &p)) return;
+    char name[24]; snprintf(name, sizeof name, "logos/%s", t->abbr);
+    if (!picture || !picture(name, &p)) return;
     t->logo_color[0] = 0xEEE; t->logo_color[1] = 0x000;
     nhl94_picture_fit(&p, t->logo, 48, 48, t->logo_color, 2, 11, 5);
-    int own = picture(t->abbr, 1, &ice);
+    strcat(name, "-ice"); int own = picture(name, &ice);
     for (size_t i = 0; i < sizeof USE; i++) home[i] = t->kit[0][USE[i]];
     nhl94_picture_fit(own ? &ice : &p, t->ice, 48, 32, home, (int)sizeof USE, (int)sizeof USE, 1);
     for (int i = 0; i < 48 * 32; i++) if (t->ice[i]) t->ice[i] = USE[t->ice[i] - 1];
     t->has_logo = 1; free(p.rgba); if (own) free(ice.rgba);
 }
 
-static int build(uint8_t *rom, League *l)
+/* 3 bits a dot, in the order of its tiles. The game reads these itself, so they can be anywhere. */
+static void put_photos(Out *o, Team *t, int (*picture)(const char *, Picture *))
+{
+    static uint8_t px[48 * 48];
+    for (int i = 0; picture && i < t->players; i++) {
+        char name[24]; Picture p; snprintf(name, sizeof name, "photos/%s-%d", t->abbr, t->player[i].number);
+        if (!picture(name, &p)) continue;
+        nhl94_picture_photo(&p, px); free(p.rgba);
+        o->at += o->at & 1; t->player[i].photo = o->at;
+        put32(o, 0); put32(o, 0); put16(o, 36);             /* no colors or map of its own: it uses the cartridge's */
+        for (int k = 0; k < 36 * 8; k++) {
+            const uint8_t *q = px + (k / 48 * 8 + k % 8) * 48 + k / 8 % 6 * 8; uint32_t bits = 0;
+            for (int x = 0; x < 8; x++) bits = bits << 3 | q[x];
+            put8(o, bits >> 16); put8(o, bits >> 8); put8(o, bits);
+        }
+    }
+}
+
+static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *))
 {
     static Glyph glyph[128]; Out o = { rom, CART }; uint32_t team[MAX_TEAMS], logo[MAX_TEAMS], ice[MAX_TEAMS], pics[MAX_TEAMS], at; int n = l->teams, all = 1;
     l->row = 0;
@@ -473,10 +493,7 @@ static int build(uint8_t *rom, League *l)
     for (int t = 0; t < n; t++) {
         const Team *m = &l->team[t];
         EVEN(); team[t] = put_team(&o, m); logo[t] = put_logo(&o, m, glyph); ice[t] = put_ice(&o, m, glyph);
-        /* The six the setup screen shows. No photos yet, so the game's own blank ones, by hand. */
-        pics[t] = o.at;
-        for (int i = 0; i < 6; i++) { int k = m->line[1][i] - 1, right = m->player[k].rating[7]; put32(&o, m->player[k].pos == 'G' ? right ? 0xC6F02 : 0xC726C : right ? 0xC6B98 : 0xC682E); put16(&o, (uint32_t)k); }
-        put32(&o, 0);
+        pics[t] = o.at; o.at += 6 * MAX_PLAYERS + 4;              /* filled in once the photos are in place */
     }
     /* This one is rewritten where it is: some of the code can only reach the first 32 KB. Spare places repeat the teams. */
     for (int t = 0; t < MAX_TEAMS; t++) set32(rom + TEAM_LIST + 4 * t, team[t % n]);
@@ -496,6 +513,18 @@ static int build(uint8_t *rom, League *l)
     /* The playoffs' brackets. They can't be reached, but the game may look, so every seat holds a real team. */
     EVEN(); at = o.at; for (int i = 0; i < 32 * 16; i++) put8(&o, (uint32_t)(i % n)); all &= move_table(rom, SEATS, at) > 0;
     EVEN(); fix_code(&o, l);
+    if (o.at > CART + COPIED) return fail(l, "this league is too big");
+    for (int t = 0; t < n; t++) {
+        /* The first six are on the setup screen: the goalie and the first line, with one of the cartridge's blank photos if need be.
+         * After them, everyone else with a photo. Anyone not here gets a blank one from the game. */
+        Team *m = &l->team[t]; Out list = { rom, pics[t] }; put_photos(&o, m, picture);
+        for (int i = 0, k; i < 6 + m->players; i++) {
+            if (i < 6) k = m->line[1][i] - 1; else { k = i - 6; for (int j = 0; j < 6; j++) if (m->line[1][j] == k + 1) k = -1; if (k < 0 || !m->player[k].photo) continue; }
+            int right = m->player[k].rating[7]; uint32_t blank = m->player[k].pos == 'G' ? right ? 0xC6F02 : 0xC726C : right ? 0xC6B98 : 0xC682E;
+            put32(&list, m->player[k].photo ? m->player[k].photo : blank); put16(&list, (uint32_t)k);
+        }
+        put32(&list, 0);
+    }
     if (!all) return fail(l, "one of the cartridge's tables wasn't where it should be");
     if (o.at > CART + SPACE) return fail(l, "this league is too big");
     /* The cartridge adds itself up when it starts, and stops at a red screen if the sum is wrong. Give it the new sum. */
@@ -504,7 +533,7 @@ static int build(uint8_t *rom, League *l)
     return 1;
 }
 
-int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *, int, Picture *), char *why, size_t why_size)
+int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *, Picture *), char *why, size_t why_size)
 {
     League *l = calloc(1, sizeof *l); Csv *c = malloc(sizeof *c); uint8_t *copy = malloc(CART + SPACE); int teams = 0;
     if (l && c && copy) {
@@ -516,7 +545,7 @@ int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (
         if (ok) { open_csv(l, c, LEAGUE_LINES, text[LEAGUE_LINES]); ok = read_lines(l, c) && check(l); }
         for (int t = 0; ok && t < l->teams; t++) get_logo(&l->team[t], picture);
         /* on a copy, so a problem halfway leaves the real one as it was */
-        if (ok) { memcpy(copy, rom, CART); memset(copy + CART, 0xFF, SPACE); if (build(copy, l)) { memcpy(rom, copy, CART + SPACE); teams = l->teams; } }
+        if (ok) { memcpy(copy, rom, CART); memset(copy + CART, 0xFF, SPACE); if (build(copy, l, picture)) { memcpy(rom, copy, CART + SPACE); teams = l->teams; } }
     }
     free(l); free(c); free(copy); return teams;
 }

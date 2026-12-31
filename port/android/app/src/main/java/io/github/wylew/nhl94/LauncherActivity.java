@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -46,7 +47,10 @@ public class LauncherActivity extends ScreenActivity {
         }).start();
     }
 
-    /** Copies the picked file, or the first ROM inside a zip, to where the launcher can read it. */
+    // SEA.png and SEA-ice.png are logos, SEA-25.jpg is the photo of number 25. port/leagues/README.md
+    private static final Pattern LOGO = Pattern.compile("[A-Z]{2,3}(-ice)?\\.(png|jpg)"), PHOTO = Pattern.compile("[A-Z]{2,3}-[0-9]{1,2}\\.(png|jpg)");
+
+    /** Copies the picked file, or the first ROM inside a zip, to where the launcher can read it. PWHL pictures in a zip go straight in place. */
     private File copy(Uri uri) throws IOException {
         File out = new File(getCacheDir(), "picked.bin");
         InputStream opened = getContentResolver().openInputStream(uri);
@@ -57,10 +61,19 @@ public class LauncherActivity extends ScreenActivity {
             in.reset();
             if (!zip) { save(in, out); return out; }
             ZipInputStream files = new ZipInputStream(in);
+            int pictures = 0;
             for (ZipEntry e; (e = files.getNextEntry()) != null; ) {
                 String name = e.getName().toLowerCase(Locale.ROOT);
                 if (!e.isDirectory() && (name.endsWith(".bin") || name.endsWith(".md") || name.endsWith(".gen"))) { save(files, out); return out; }
+                name = e.getName().substring(e.getName().lastIndexOf('/') + 1);      // only ever the file's own name, so it can't leave the folder
+                boolean photo = PHOTO.matcher(name).matches();
+                if (e.isDirectory() || !photo && !LOGO.matcher(name).matches() || pictures == 2000) continue;
+                File folder = new File(getExternalFilesDir(null), "data/pwhl/roster/" + (photo ? "photos" : "logos"));
+                if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException();
+                save(files, new File(folder, name));
+                pictures++;
             }
+            if (pictures > 0) return new File(getCacheDir(), "pictures-" + pictures + ".added");      // the launcher says so, going by the name
         }
         out = new File(getCacheDir(), "picked.zip");        // the launcher explains, going by the name
         new FileOutputStream(out).close();
