@@ -15,7 +15,15 @@ adb root; sleep 3; adb wait-for-device
 adb install -r NHL94.apk
 adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
 adb logcat -c
-adb shell am start -W -n $APP/.StartActivity; sleep 8; shot 1-first-start
+problems=0
+# Is the launcher in front? $1 says when.
+in_front() { adb shell dumpsys activity activities | grep -E "(topResumedActivity|mResumedActivity).*$APP/.LauncherActivity" || { echo "PROBLEM: the launcher isn't showing $1"; problems=1; }; }
+adb shell am start -W -n $APP/.StartActivity; sleep 8; shot 1-first-start; in_front "after the first start"
+# Android restarts a screen, in the same process, when some of the phone's settings change. Bold text is one. It has to come back.
+before=$(adb shell pidof $APP)
+for bold in 300 0 300 0; do adb shell settings put secure font_weight_adjustment $bold; sleep 4; done
+shot 1a-restarted; in_front "after Android restarted it"
+[ "$before" = "$(adb shell pidof $APP)" ] || echo "Note: the restarts were in a new process"
 python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
 # From the launcher's first screen: ROM Files, then the named file in Android's own file picker.
@@ -43,7 +51,7 @@ import struct, zipfile, zlib
 part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 png = b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x40\x80\xc0" * 8) * 8)) + part(b"IEND", b"")
 with zipfile.ZipFile("pictures.zip", "w") as z:
-    for name in ("logos/SEA.png", "photos/SEA-25.png", "../../../SEA-26.png", "notes.txt"): z.writestr(name, png)
+    for name in ("logos/SEA.png", "photos/SEA-25.png", "my own/folder/SEA-26.png", "notes.txt"): z.writestr(name, png)
 P
 adb push pictures.zip /sdcard/Download/pictures.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/pictures.zip; sleep 4
 pick pictures.zip 5a; shot 5b-pictures-added
@@ -62,7 +70,6 @@ key KEYCODE_BACK; shot 13-back-closes-menu
 key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1; sleep 4; shot 14-back-in-the-game-after-home
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | grep $APP
 key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
-problems=0
 [ "$found" = 3 ] || { echo "PROBLEM: the zip had 3 pictures, and $found came in"; problems=1; }
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
@@ -70,6 +77,8 @@ tap 192 103; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }
+grep "ANR in" shots/logcat.txt && { echo "PROBLEM: something stopped responding"; problems=1; }
+for f in $(adb shell ls /data/anr | tr -d '\r'); do adb shell cat "/data/anr/$f" | grep -A 45 -E '^"(main|SDLThread|SDLActivity|RenderThread)"' | cut -c1-160 | head -200; done
 grep -E "F DEBUG   : +#0|F libc  |E AndroidRuntime|V SDL  |Process $APP|Killing .*$APP|Start proc .*$APP|START u0.*$APP" shots/logcat.txt | cut -c1-200 | tail -150
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 # A small contact sheet in the log, for when the pictures can't be downloaded.

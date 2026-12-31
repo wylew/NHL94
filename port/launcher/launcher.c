@@ -1014,6 +1014,8 @@ int main(int argc, char **argv)
 #else
     s_player = getenv("NHL94_PLAYER"); if (s_player && !*s_player) s_player = NULL;
 #endif
+    /* Android can restart this screen inside the same process, for example when the phone's colors change. The last run's wish to quit isn't ours. */
+    s_quit = 0; s_quit_asked = 0; s_page = HOME; s_dir_x = s_dir_y = 0;
     if (argc < 2 || !realpath(argv[1], s_home) || chdir(s_home)) { fprintf(stderr, "Start this with NHL94-Launcher.sh\n"); return 1; }
     mkdir("data", 0755);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
