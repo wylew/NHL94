@@ -26,7 +26,7 @@ A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at
 
 They belong to the league and the people in them, so they aren't in the app or in this repo. You don't have to do anything for them, though: the first time there's an NHL '94 ROM, the launcher gets everyone's from the league's own services, or Wikipedia if the league has no photo of someone. It finds each face and makes them all the same size, and the game shrinks them to 48 x 48 as it starts: logos in the console's colors, photos in eight grays like the ones of 1993. The logos come first, on any connection, and PWHL waits up to 20 seconds for them when you start it. Any that are missing are tried again each time the launcher opens. On Android the photos wait for Wi-Fi. It's the only thing the app uses the internet for.
 
-- **Android:** it waits for Wi-Fi. To get them again, or without Wi-Fi, choose Get PWHL Photos under ROM Files.
+- **Android:** the photos wait for Wi-Fi. To get them again, or without Wi-Fi, choose Get PWHL Photos under ROM Files.
 - **Linux:** it uses `curl`, which nearly every system has. To get them again, delete `data/pwhl/roster/pictures.done`.
 - **On a computer without the game:** `tools/get_pictures.py` makes a zip for the phone, and a page with everyone on it. It needs OpenCV.
 - **By hand:** put them in `data/pwhl/roster/`, inside `NHL94-files` on Linux or `Android/data/io.github.wylew.nhl94/files` on Android. A zip of your own works on Android too, if the files are named like this:
