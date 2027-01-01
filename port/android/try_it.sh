@@ -30,7 +30,7 @@ python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
 # From the launcher's first screen: ROM Files, then the named file in Android's own file picker.
 pick() {
-  tap 192 135; [ "$1" = test.zip ] && shot 1b-rom-files; tap 192 114; sleep 3; shot "$2-file-picker"; at=
+  tap 192 138; [ "$1" = test.zip ] && shot 1b-rom-files; tap 192 114; sleep 3; shot "$2-file-picker"; at=
   for attempt in 1 2 3 4 5 6; do      # new files take a moment to be listed
     adb shell uiautomator dump /data/local/tmp/ui.xml; adb pull /data/local/tmp/ui.xml shots/picker.xml
     at="$(python3 - "$1" <<'P'
@@ -65,9 +65,9 @@ P
 adb push pictures.zip /sdcard/Download/pictures.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/pictures.zip; sleep 4
 pick pictures.zip 5a; shot 5b-pictures-added
 found=$(adb shell "find $R -name '*.png' -size -1024c" | grep -c png)      # the stand-in's are larger
-tap 192 146; tap 300 53; shot 6-settings
-tap 64 14; tap 192 157; shot 7-help
-tap 64 14; tap 192 103; sleep 8; shot 8-game; sleep 1; shot 9-game-later
+tap 192 149; tap 300 53; shot 6-settings
+tap 132 14; tap 192 160; shot 7-help
+tap 132 14; tap 192 105; sleep 8; shot 8-game; sleep 1; shot 9-game-later
 # The on-screen buttons, placed the way TouchControls.java does. hold x y ms, in its units from the left (or right, when negative) and bottom.
 D=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
 hold() { read -r X Y <<<"$(python3 -c "
@@ -84,7 +84,7 @@ key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; sh
 [ "$found" = 4 ] || { echo "PROBLEM: the zip had 4 pictures, and $found came in"; problems=1; }
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
-tap 192 103; sleep 6; shot 16-second-start
+tap 192 105; sleep 6; shot 16-second-start
 adb shell ls -laR $FILES > shots/files.txt
 adb logcat -d > shots/logcat.txt
 grep -q "FATAL EXCEPTION\|Fatal signal" shots/logcat.txt && { echo "PROBLEM: something crashed"; problems=1; }

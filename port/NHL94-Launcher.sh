@@ -46,7 +46,7 @@ Fedora:  sudo dnf install $FEDORA"
 fi
 
 APP="$HERE/data/launcher"
-if [ ! -x "$APP" ] || [ "$HERE/launcher/launcher.c" -nt "$APP" ] || [ "$HERE/game/nhl94_font.h" -nt "$APP" ]; then
+if [ ! -x "$APP" ] || [ "$HERE/launcher/launcher.c" -nt "$APP" ] || [ "$HERE/launcher/cartridge.h" -nt "$APP" ] || [ "$HERE/game/nhl94_font.h" -nt "$APP" ]; then
   gcc -O2 -o "$APP" "$HERE/launcher/launcher.c" -I"$HERE/game" $(sdl2-config --cflags --libs) 2> data/launcher-build.log \
     || { say "The launcher couldn't be built. The details are in data/launcher-build.log."; exit 1; }
 fi

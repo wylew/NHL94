@@ -60,6 +60,8 @@ To add another to the apps, add its size and CRC32 to `GAMES` in `launcher/launc
 
 Quick saves (LB) keep working after you close the game, except in the [converted build](#the-converted-build). The game's own saves always do.
 
+The launcher's arena, scoreboard, Zamboni, menus and lettering come out of your own NHL '94 cartridge. The app has none of that art in it: until you add the ROM, the launcher shows simpler drawings of its own. NHL 2026 by itself works if its edition left those pictures alone.
+
 The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it from a terminal with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
 
 In the settings menu, the D-pad or left stick moves, A changes and B goes back. **Quit to launcher** is at the bottom of it, and asks you to press twice. F11 is fullscreen, holding Tab speeds the game up, and Esc quits.
