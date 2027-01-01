@@ -59,18 +59,16 @@ final class Pictures {
 
     /** Starts getting them, unless that's going on already. Progress is told from another thread. */
     static void start(Context context, boolean byItself, Progress progress) {
-        ConnectivityManager network = context.getSystemService(ConnectivityManager.class);
-        if (byItself && network != null && network.getActiveNetwork() != null && network.isActiveNetworkMetered()) { progress.tell("pictures-waiting.got"); return; }      // not on someone's data plan
         synchronized (Pictures.class) { if (running) return; running = true; stop = false; }
         Context app = context.getApplicationContext();
         new Thread(() -> {
-            try { new Pictures().run(app, progress); }
+            try { new Pictures().run(app, byItself, progress); }
             catch (IOException | InterruptedException | RuntimeException e) { progress.tell("pictures-0-missing-0.got"); }
             finally { running = false; }
         }, "Pictures").start();
     }
 
-    private void run(Context context, Progress progress) throws IOException, InterruptedException {
+    private void run(Context context, boolean byItself, Progress progress) throws IOException, InterruptedException {
         File roster = new File(context.getExternalFilesDir(null), "data/pwhl/roster"), photos = new File(roster, "photos"), logos = new File(roster, "logos");
         if (!photos.isDirectory() && !photos.mkdirs() || !logos.isDirectory() && !logos.mkdirs()) throw new IOException();
         File test = new File(context.getExternalFilesDir(null), "pictures_test.txt");       // android/try_it.sh's stand-in, on the computer running the emulator
@@ -83,15 +81,26 @@ final class Pictures {
         }
         AtomicInteger done = new AtomicInteger(), found = new AtomicInteger();
         progress.tell("pictures-0-of-" + players.size() + ".getting");
-        ExecutorService pool = Executors.newFixedThreadPool(4);
+        ExecutorService first = Executors.newFixedThreadPool(4);       // the logos: the launcher waits for them before it starts the game
         List<String[]> wanted = new ArrayList<>();
         wanted.add(new String[] { "PWHL", badge });
         for (String logo : LOGOS) wanted.add(new String[] { logo.split(":")[0], assets + "/logos/" + logo.split(":")[1] });
-        for (String[] l : wanted) pool.execute(() -> {
+        for (String[] l : wanted) first.execute(() -> {
             if (stop || new File(logos, l[0] + ".png").exists() || new File(logos, l[0] + ".jpg").exists()) return;
-            byte[] data = fetch(l[1]);
-            if (data != null && decode(data) != null) write(new File(logos, l[0] + (data[0] == (byte) 0x89 ? ".png" : ".jpg")), data);
+            for (int i = 0; i < 2 && !stop; i++) {
+                byte[] data = fetch(l[1]);
+                if (data != null && decode(data) != null) { write(new File(logos, l[0] + (data[0] == (byte) 0x89 ? ".png" : ".jpg")), data); break; }
+            }
         });
+        first.shutdown();
+        first.awaitTermination(10, TimeUnit.MINUTES);
+        if (stop) { progress.tell("pictures-stopped.got"); return; }
+        progress.tell("pictures-logos-tried.getting");
+        if (byItself && new File(roster, "pictures.done").exists()) { progress.tell("pictures-only-logos.got"); return; }       // the photos came before
+        ConnectivityManager network = context.getSystemService(ConnectivityManager.class);
+        if (byItself && network != null && network.getActiveNetwork() != null && network.isActiveNetworkMetered()) { progress.tell("pictures-waiting.got"); return; }      // the photos are too much for someone's data plan
+
+        ExecutorService pool = Executors.newFixedThreadPool(4);
         for (String[] p : players) pool.execute(() -> {
             if (stop) return;
             try { if (one(p, photos)) found.incrementAndGet(); }

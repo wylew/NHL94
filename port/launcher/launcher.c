@@ -741,9 +741,20 @@ static int s_dir_x, s_dir_y;
 /* ---- the PWHL's logos and photos, which come by themselves the first time ---- */
 static pid_t s_pictures; static int s_pictures_out = -1;
 static void stop_pictures(void) { if (PHONE) java("stopPictures", ""); else if (s_pictures) kill(-s_pictures, SIGTERM); }
+static int s_logos_coming; static Uint32 s_play_at;      /* PWHL starts when its logos are in, or at this time without them */
+static int logos_in(void)           /* whether all the teams' logos are here */
+{
+    static const char *const TEAMS[] = { "BOS", "DET", "HAM", "MIN", "MTL", "NY", "OTT", "SJ", "SEA", "TOR", "VAN", "VGS" }; char path[PATH + 64];
+    for (int i = 0; i < LEN(TEAMS); i++) {
+        int n = snprintf(path, sizeof path, "%s/data/pwhl/roster/logos/%s.png", s_home, TEAMS[i]);
+        if (access(path, F_OK)) { strcpy(path + n - 3, "jpg"); if (access(path, F_OK)) return 0; }
+    }
+    return 1;
+}
 static void get_pictures(int asked)
 {
     if (s_getting >= 0) return;
+    s_logos_coming = !logos_in();
     if (PHONE) { s_getting = s_to_get = 0; java("getPictures", asked ? "asked" : ""); return; }
     char self[PATH], dir[PATH + 32]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 16); int fd[2]; if (n <= 0 || pipe(fd)) return;
     self[n] = 0; strcpy(strrchr(self, '/'), "/pictures");
@@ -753,24 +764,27 @@ static void get_pictures(int asked)
 #ifdef __linux__
         prctl(PR_SET_PDEATHSIG, SIGTERM);       /* it ends with the launcher, whatever way that ends */
 #endif
-        setpgid(0, 0); dup2(fd[1], 1); close(fd[0]); close(fd[1]); execl(self, self, dir, (char *)NULL); _exit(127); }
+        setpgid(0, 0); dup2(fd[1], 1); close(fd[0]); close(fd[1]); execl(self, self, dir, asked ? "asked" : "", (char *)NULL); _exit(127); }
     close(fd[1]); if (s_pictures < 0) { s_pictures = 0; close(fd[0]); return; }
     fcntl(fd[0], F_SETFL, O_NONBLOCK); fcntl(fd[0], F_SETFD, FD_CLOEXEC); s_pictures_out = fd[0]; s_getting = s_to_get = 0;
 }
 static void first_pictures(void)
 {
     char done[PATH + 48]; snprintf(done, sizeof done, "%s/data/pwhl/roster/pictures.done", s_home);
-    if (s_state[PWHL] == READY && access(done, F_OK)) get_pictures(0);
+    if (s_state[PWHL] == READY && (access(done, F_OK) || !logos_in())) get_pictures(0);
 }
 static void pictures_news(const char *name)         /* from Pictures.java or pictures.cpp */
 {
     int a = 0, b = 0; char t[120];
+    if (strstr(name, "logos-tried")) { s_logos_coming = 0; return; }       /* they come before the photos */
     if (sscanf(name, "/pictures-%d-of-%d.getting", &a, &b) == 2) { if (a > s_getting || !a) s_getting = a; s_to_get = b; return; }
-    s_getting = -1;
-    if (strstr(name, "stopped")) note("Stopped. What came is kept.", GOLD);
-    else if (strstr(name, "waiting")) note("The PWHL logos and photos will come on Wi-Fi. To get them now, open ROM Files.", GOLD);
+    s_getting = -1; s_logos_coming = 0;
+    if (strstr(name, "only-logos")) { if (logos_in()) note("The PWHL logos are in.", GREEN); }
+    else if (strstr(name, "stopped")) note("Stopped. What came is kept.", GOLD);
+    else if (strstr(name, "waiting")) note("The PWHL photos will come on Wi-Fi. To get them now, open ROM Files.", GOLD);
     else if (strstr(name, "no-curl")) note("To get the PWHL logos and photos, install curl.", GOLD);
     else if (sscanf(name, "/pictures-%d-missing-%d.got", &a, &b) != 2 || !a) note("The PWHL logos and photos didn't come. Are you online? They'll be tried again next time.", GOLD);
+    else if (!logos_in()) note("The PWHL photos are in, but not every logo. They'll be tried again next time.", GOLD);
     else { if (b) snprintf(t, sizeof t, "The PWHL logos and photos are in. %d players don't have a photo.", b); else snprintf(t, sizeof t, "The PWHL logos and photos are in."); note(t, GREEN); }
 }
 static void tend_pictures(void)
@@ -786,6 +800,11 @@ static void tend_pictures(void)
 static void play(int g)
 {
     if (s_state[g] != READY) { start_build(g, NULL, 1); return; }
+    if (g == PWHL && !s_play_at && !logos_in()) {       /* the game reads its logos as it starts, so they have to be here first. It only takes a few seconds. */
+        get_pictures(0);
+        if (s_logos_coming) { s_play_at = SDL_GetTicks() + 20000; note("Getting the team logos. The game starts when they're in.", CYAN); return; }
+    }
+    s_play_at = 0;
     char own[PATH + 32]; snprintf(own, sizeof own, "%s/data/%s", s_home, GAMES[g].id); mkdir(own, 0755);
     if (PHONE) { java("play", GAMES[g].id); return; }
     pid_t p = fork();
@@ -876,7 +895,7 @@ static void scoreboard(int lit, const char *clock)
         if (s_cart) tall(x, SIGN_W, SIGN_Y + 1, TALL[g], on); else big_centred(x, SIGN_W, SIGN_Y + 5, SHORT[g], on ? WHITE : GRAY);
         centred(x + 22, 44, 38, STATE[state], light[state]);
     }
-    if (!s_cart) metal(BOARD_X + 14, PANEL_Y + 3, W - 2 * (BOARD_X + 14), PANEL_H - 5);
+    if (!s_cart) metal(BOARD_X + 14, PANEL_Y + 3, W - 2 * (BOARD_X + 14), PANEL_H - 2);
     for (int i = 0; i < 2; i++) {
         int x = SIGN_X(i) + 76;
         if (!s_cart) metal(x, 39, 56, 11);
@@ -1266,7 +1285,7 @@ int main(int argc, char **argv)
     s_player = getenv("NHL94_PLAYER"); if (s_player && !*s_player) s_player = NULL;
 #endif
     /* Android can restart this screen inside the same process, for example when the phone's colors change. The last run's wish to quit isn't ours. */
-    s_quit = 0; s_quit_asked = 0; s_getting = -1; s_page = HOME; s_dir_x = s_dir_y = 0;
+    s_quit = 0; s_quit_asked = 0; s_getting = -1; s_play_at = 0; s_page = HOME; s_dir_x = s_dir_y = 0;
     if (argc < 2 || !realpath(argv[1], s_home) || chdir(s_home)) { fprintf(stderr, "Start this with NHL94-Launcher.sh\n"); return 1; }
     mkdir("data", 0755);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
@@ -1275,6 +1294,8 @@ int main(int argc, char **argv)
     s_draw = s_window ? SDL_CreateRenderer(s_window, -1, SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!s_draw) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowMinimumSize(s_window, W, H); SDL_RenderSetLogicalSize(s_draw, W, H);
+    /* and the last run's textures went with its window */
+    s_font = s_small = s_screen = s_large = s_plate = s_frame = s_panel = s_zamboni = s_letters = NULL; memset(s_scene, 0, sizeof s_scene);
     make_font(); make_scenes(); check_games(); load_settings(); find_roms();
     int any = 0; for (int g = 0; g < GAMES_N; g++) any |= s_state[g];
     if (!any) note("Welcome. Start by adding a game from your own ROM file.", WHITE);
@@ -1283,6 +1304,8 @@ int main(int argc, char **argv)
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job || s_page == HOME ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
         tend_lean(); tend_build(); tend_pictures();
+        if (s_play_at && s_page != HOME) s_play_at = 0;       /* changed their mind */
+        if (s_play_at && (!s_logos_coming || SDL_TICKS_PASSED(SDL_GetTicks(), s_play_at))) { s_note[0] = 0; if (!logos_in()) note("Couldn't get every team logo, so the game drew its own. Are you online?", GOLD); play(PWHL); }
         if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "Press it again")) s_note[0] = 0; }
         draw();
     }

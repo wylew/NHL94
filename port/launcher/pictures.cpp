@@ -158,23 +158,22 @@ static bool one(const std::vector<string> &p, const string &photos)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) { fprintf(stderr, "pictures <roster folder>\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "pictures <roster folder> [asked]\n"); return 2; }
     string roster = argv[1], photos = roster + "/photos", logos = roster + "/logos"; mkdir(roster.c_str(), 0755); mkdir(photos.c_str(), 0755); mkdir(logos.c_str(), 0755);
     if (const char *test = getenv("NHL94_PICTURES_FROM")) { s_assets = test; s_media = s_assets + "/media/"; s_wikipedia = s_assets + "/wiki/"; s_badge = s_assets + "/badge"; }      // a stand-in, for testing
     std::vector<std::vector<string>> players, jobs; std::istringstream lines(ROSTER_SOURCE); string line; std::getline(lines, line);
     while (std::getline(lines, line)) { std::vector<string> f; std::istringstream row(line); for (string c; std::getline(row, c, ','); ) f.push_back(c); if (f.size() > 3) players.push_back(f); }
     for (const char *l : { "BOS 1.png", "DET 10.png", "HAM 11.png", "MIN 2.jpg", "MTL 3.png", "NY 4.png", "OTT 5.png", "SJ 13.png", "SEA 8.png", "TOR 6.png", "VAN 9.png", "VGS 12.png" }) { string t = l; size_t s = t.find(' '); jobs.push_back({ t.substr(0, s), s_assets + "/logos/" + t.substr(s + 1) }); }
-    jobs.insert(jobs.begin(), { "PWHL", s_badge }); jobs.insert(jobs.end(), players.begin(), players.end());
+    jobs.push_back({ "PWHL", s_badge });
     string of = "-of-" + std::to_string(players.size()) + ".getting"; tell("0" + of);
-    std::atomic<size_t> next { 0 }; std::vector<std::thread> workers;
-    for (int t = 0; t < 4; t++) workers.emplace_back([&] { for (size_t i; (i = next++) < jobs.size(); ) {
-        const auto &j = jobs[i];
-        if (j.size() == 2) {        // a logo
-            if (exists(logos + "/" + j[0] + ".png") || exists(logos + "/" + j[0] + ".jpg")) continue;
-            string d = fetch(j[1]); if (is_picture(d)) write_file(logos + "/" + j[0] + (d[0] == '\x89' ? ".png" : ".jpg"), d);
-        } else { if (one(j, photos)) s_found++; tell(std::to_string(++s_done) + of); }
-    } });
-    for (auto &w : workers) w.join();
+    auto each = [](size_t n, auto work) { std::atomic<size_t> next { 0 }; std::vector<std::thread> workers; for (int t = 0; t < 4; t++) workers.emplace_back([&] { for (size_t i; (i = next++) < n; ) work(i); }); for (auto &w : workers) w.join(); };
+    each(jobs.size(), [&](size_t i) {       // the logos first: the launcher waits for them before it starts the game
+        const auto &j = jobs[i]; if (exists(logos + "/" + j[0] + ".png") || exists(logos + "/" + j[0] + ".jpg")) return;
+        for (int again = 0; again < 2; again++) { string d = fetch(j[1]); if (is_picture(d)) { write_file(logos + "/" + j[0] + (d[0] == '\x89' ? ".png" : ".jpg"), d); break; } }
+    });
+    tell("logos-tried.getting");
+    if (exists(roster + "/pictures.done") && !(argc > 2 && *argv[2])) { tell("only-logos.got"); return 0; }       // the photos came before
+    each(players.size(), [&](size_t i) { if (one(players[i], photos)) s_found++; tell(std::to_string(++s_done) + of); });
     int all = (int)players.size(); bool reached = s_answers * 10 >= all * 9;        // if not, the launcher tries again next time
     if (reached) write_file(roster + "/pictures.done", "1\n");
     tell(s_no_curl ? "no-curl.got" : !s_found ? "0-missing-0.got" : std::to_string(s_found) + "-missing-" + std::to_string(all - s_found) + ".got");
