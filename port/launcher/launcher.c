@@ -20,6 +20,17 @@
 #include <unistd.h>
 #include "nhl94_font.h"
 #include "cartridge.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_NO_GIF
+#define STBI_NO_HDR
+#define STBI_NO_LINEAR
+#include "../third_party/stb_image.h"
+#pragma GCC diagnostic pop
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -762,11 +773,68 @@ static void first_pictures(void)
     char done[PATH + 48]; snprintf(done, sizeof done, "%s/data/pwhl/roster/pictures.done", s_home);
     if (s_state[PWHL] == READY && access(done, F_OK)) get_pictures(0);
 }
+/* The logos on the scoreboard: the twelve teams' and then the league's, each made small from the copy the game uses. */
+enum { LOGOS = 13, LEAGUE = 12, LOGO = 24, BADGE = 16 };
+static struct { SDL_Texture *t; int w, h; } s_logo[LOGOS];
+static int s_logos_seen;            /* how many have been looked for. One a frame, so that nothing stalls. */
+
+/* A plain background is taken away, from the edges in. */
+static void clear_background(uint8_t *px, int w, int h)
+{
+    const uint8_t back[4] = { px[0], px[1], px[2], px[3] }; int *todo = malloc((size_t)(w * h) * sizeof *todo), n = 0;
+    #define VISIT(i) do { uint8_t *q = px + (size_t)(i) * 4; if (q[3] && abs(q[0] - back[0]) + abs(q[1] - back[1]) + abs(q[2] - back[2]) < 40) { q[3] = 0; todo[n++] = (i); } } while (0)
+    if (todo && back[3] > 200) {
+        for (int x = 0; x < w; x++) { VISIT(x); VISIT((h - 1) * w + x); }
+        for (int y = 0; y < h; y++) { VISIT(y * w); VISIT(y * w + w - 1); }
+        while (n) { int i = todo[--n], x = i % w; if (x) VISIT(i - 1); if (x < w - 1) VISIT(i + 1); if (i >= w) VISIT(i - w); if (i < (h - 1) * w) VISIT(i + w); }
+    }
+    #undef VISIT
+    free(todo);
+}
+static void next_logo(void)
+{
+    static const char *const NAME[LOGOS] = { "BOS", "DET", "HAM", "MIN", "MTL", "NY", "OTT", "SJ", "SEA", "TOR", "VAN", "VGS", "PWHL" };
+    if (s_logos_seen >= LOGOS) return;
+    int k = s_logos_seen++, w, h, c, size = k == LEAGUE ? BADGE : LOGO, in = k == LEAGUE ? 0 : 1; char path[PATH + 64]; uint8_t *px = NULL;
+    if (s_logo[k].t) return;
+    for (int i = 0; i < 2 && !px; i++) { snprintf(path, sizeof path, "%s/data/pwhl/roster/logos/%s.%s", s_home, NAME[k], i ? "jpg" : "png"); if (stbi_info(path, &w, &h, &c) && w <= 4096 && h <= 4096) px = stbi_load(path, &w, &h, &c, 4); }
+    if (!px) return;
+    clear_background(px, w, h);
+    int x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (px[((size_t)y * w + x) * 4 + 3] > 60) { if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; if (y < y0) y0 = y; if (y >= y1) y1 = y + 1; }
+    if (x1 > x0 && y1 > y0) {
+        int iw = x1 - x0, ih = y1 - y0, most = iw > ih ? iw : ih, room = size - 2 * in, ow = SDL_max(1, (iw * room + most / 2) / most), oh = SDL_max(1, (ih * room + most / 2) / most);
+        uint32_t out[LOGO][LOGO] = { { 0 } };
+        for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) {        /* the average of what each pixel covers */
+            int ax = x0 + x * iw / ow, bx = SDL_max(ax + 1, x0 + (x + 1) * iw / ow), ay = y0 + y * ih / oh, by = SDL_max(ay + 1, y0 + (y + 1) * ih / oh); uint64_t sum[4] = { 0 };
+            for (int v = ay; v < by; v++) for (int u = ax; u < bx; u++) { const uint8_t *q = px + ((size_t)v * w + u) * 4; for (int i = 0; i < 3; i++) sum[i] += q[i] * q[3]; sum[3] += q[3]; }
+            uint64_t alpha = sum[3] / (uint64_t)((bx - ax) * (by - ay));
+            if (alpha > (k == LEAGUE ? 20 : 110)) out[y + in][x + in] = (uint32_t)((k == LEAGUE ? alpha : 255) << 24 | (sum[0] / sum[3]) << 16 | (sum[1] / sum[3]) << 8 | sum[2] / sum[3]);
+        }
+        /* a light edge around the teams', because half of them are navy or black and the scoreboard is too */
+        if (in) for (int y = 0; y < oh + 2; y++) for (int x = 0; x < ow + 2; x++) if (!out[y][x]) {
+            #define SOLID(a, b) ((a) >= 0 && (a) < LOGO && (b) >= 0 && (b) < LOGO && out[b][a] && out[b][a] != 0xFFD9D9DAu)
+            if (SOLID(x - 1, y) || SOLID(x + 1, y) || SOLID(x, y - 1) || SOLID(x, y + 1)) out[y][x] = 0xFFD9D9DAu;
+            #undef SOLID
+        }
+        s_logo[k].w = ow + 2 * in; s_logo[k].h = oh + 2 * in; SDL_UpdateTexture(see_through(&s_logo[k].t, LOGO, LOGO), NULL, out, sizeof *out);
+    }
+    stbi_image_free(px);
+}
+static void logo_at(int k, int x, int y, int size) { SDL_RenderCopy(s_draw, s_logo[k].t, &(SDL_Rect){ 0, 0, s_logo[k].w, s_logo[k].h }, &(SDL_Rect){ x + (size - s_logo[k].w) / 2, y + (size - s_logo[k].h) / 2, s_logo[k].w, s_logo[k].h }); }
+/* All the logos there are in a row on the scoreboard's panel, over a line of text. */
+static int team_logos(const char *s, C c)
+{
+    int n = 0; for (int i = 0; i < LEAGUE; i++) n += s_logo[i].t != NULL;
+    if (!n) return 0;
+    for (int i = 0, x = (W - n * (LOGO + 1)) / 2; i < LEAGUE; i++) if (s_logo[i].t) { logo_at(i, x, PANEL_Y + 2, LOGO); x += LOGO + 1; }
+    big_centred(0, W, PANEL_Y + 2 + LOGO + 3, s, c); return 1;
+}
 static void pictures_news(const char *name)         /* from Pictures.java or pictures.cpp */
 {
     int a = 0, b = 0; char t[120];
     if (sscanf(name, "/pictures-%d-of-%d.getting", &a, &b) == 2) { if (a > s_getting || !a) s_getting = a; s_to_get = b; return; }
-    s_getting = -1;
+    s_getting = -1; s_logos_seen = 0;       /* there may be new ones */
     if (strstr(name, "stopped")) note("Stopped. What came is kept.", GOLD);
     else if (strstr(name, "waiting")) note("The PWHL logos and photos will come on Wi-Fi. To get them now, open ROM Files.", GOLD);
     else if (strstr(name, "no-curl")) note("To get the PWHL logos and photos, install curl.", GOLD);
@@ -873,10 +941,11 @@ static void scoreboard(int lit, const char *clock)
         int x = SIGN_X(g), on = lit < 0 || lit == g, state = s_state[g];
         if (!s_cart) { metal(x, SIGN_Y, SIGN_W, SIGN_H); metal(x + 22, 35, 44, 13); }
         box(x, SIGN_Y, SIGN_W, 8, on ? TEAM[g][0] : (C){ 73, 73, 73, 255 }); box(x, SIGN_Y + 8, SIGN_W, 8, on ? TEAM[g][1] : COAL);
-        if (s_cart) tall(x, SIGN_W, SIGN_Y + 1, TALL[g], on); else big_centred(x, SIGN_W, SIGN_Y + 5, SHORT[g], on ? WHITE : GRAY);
+        if (g == PWHL && s_logo[LEAGUE].t) { SDL_SetTextureAlphaMod(s_logo[LEAGUE].t, on ? 255 : 90); logo_at(LEAGUE, x + 2, SIGN_Y, BADGE); if (s_cart) tall(x + 20, 66, SIGN_Y + 1, TALL[g], on); else big_centred(x + 18, SIGN_W - 18, SIGN_Y + 5, SHORT[g], on ? WHITE : GRAY); }
+        else if (s_cart) tall(x, SIGN_W, SIGN_Y + 1, TALL[g], on); else big_centred(x, SIGN_W, SIGN_Y + 5, SHORT[g], on ? WHITE : GRAY);
         centred(x + 22, 44, 38, STATE[state], light[state]);
     }
-    if (!s_cart) metal(BOARD_X + 14, PANEL_Y + 3, W - 2 * (BOARD_X + 14), PANEL_H - 5);
+    if (!s_cart) metal(BOARD_X + 14, PANEL_Y + 3, W - 2 * (BOARD_X + 14), PANEL_H - 2);
     for (int i = 0; i < 2; i++) {
         int x = SIGN_X(i) + 76;
         if (!s_cart) metal(x, 39, 56, 11);
@@ -913,7 +982,9 @@ static void draw_home(void)
     scene(ARENA);
     { int along = (int)(SDL_GetTicks() / 30 % 1500); if (along < W + 92) resurfacer(along, 177); }
     scoreboard(g, hour);
-    if (s_note[0]) announce(s_note, s_note_colour);
+    /* by touch nothing is ever selected, so the PWHL's logos take turns with the text */
+    if (s_touch && s_state[PWHL] == READY && s_getting < 0 && (!s_note[0] || strstr(s_note, "photos are in")) && SDL_GetTicks() / 6000 & 1 && team_logos(GAMES[PWHL].detail, WHITE)) {}
+    else if (s_note[0]) announce(s_note, s_note_colour);
     else if (s_getting >= 0 && (g < 0 || g == PWHL)) { snprintf(t, sizeof t, "Getting the PWHL logos and photos: %d of %d. You can play meanwhile.", s_getting, s_to_get); announce(t, CYAN); }
     else if (g >= 0) {
         static const char *const NEED[] = { "Add your own ROM file to play it.", "Building it takes about 2 minutes.", "An update is ready to build.", NULL };
@@ -922,7 +993,7 @@ static void draw_home(void)
         else if (NEED[s_state[g]]) say[2] = NEED[s_state[g]];
         else if (PHONE) say[2] = "Select opens settings as you play";
         else snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key");
-        panel(say, ink, 3);
+        if (g != PWHL || s_state[g] != READY || !team_logos(GAMES[g].detail, WHITE)) panel(say, ink, 3);
     } else {
         static const char *const ABOUT[] = { "Add a game from your own ROM file.", "Widescreen, animation, sound and more. Changes nothing about how the game plays.", "Buttons, saving, and good things to know.", "See you next period." };
         announce(s_touch ? "Tap a game to play. While you play, MENU in the corner opens settings, and quits." : ABOUT[s_sel - GAMES_N], WHITE);
@@ -1092,7 +1163,7 @@ static void use_rom(const char *path)
 {
     int added = 0; const char *name = strrchr(path, '/'); char t[120];
     if (PHONE && name && strstr(name, ".added") && sscanf(name, "/pictures-%d.added", &added) == 1) {       /* LauncherActivity.java has put them in place */
-        snprintf(t, sizeof t, added == 1 ? "Added a PWHL picture." : "Added %d PWHL pictures.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
+        snprintf(t, sizeof t, added == 1 ? "Added a PWHL picture." : "Added %d PWHL pictures.", added); note(t, GREEN); s_logos_seen = 0; go(HOME); choose(PWHL); return;
     }
     if (PHONE && name && (strstr(name, ".getting") || strstr(name, ".got"))) {      /* Pictures.java says how it's going */
         pictures_news(name);
@@ -1230,7 +1301,7 @@ static void on_event(const SDL_Event *e)
         default: break;
         }
         break;
-    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET: make_font(); make_scenes(); break;
+    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET: make_font(); make_scenes(); for (int i = 0; i < LOGOS; i++) { if (s_logo[i].t) SDL_DestroyTexture(s_logo[i].t); s_logo[i].t = NULL; } s_logos_seen = 0; break;
     case SDL_APP_DIDENTERFOREGROUND: check_games(); load_settings(); lean(0, 0, 0); break;      /* back from a game */
     case SDL_CONTROLLERDEVICEADDED: find_pads(); break;
     case SDL_CONTROLLERDEVICEREMOVED: SDL_GameControllerClose(SDL_GameControllerFromInstanceID(e->cdevice.which)); lean(0, 0, 0); find_pads(); break;
@@ -1275,6 +1346,8 @@ int main(int argc, char **argv)
     s_draw = s_window ? SDL_CreateRenderer(s_window, -1, SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!s_draw) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowMinimumSize(s_window, W, H); SDL_RenderSetLogicalSize(s_draw, W, H);
+    /* Android may run this again in the same process, and the last time's textures went with its window */
+    s_font = s_small = s_screen = s_large = s_plate = s_frame = s_panel = s_zamboni = s_letters = NULL; memset(s_scene, 0, sizeof s_scene); memset(s_logo, 0, sizeof s_logo); s_logos_seen = 0;
     make_font(); make_scenes(); check_games(); load_settings(); find_roms();
     int any = 0; for (int g = 0; g < GAMES_N; g++) any |= s_state[g];
     if (!any) note("Welcome. Start by adding a game from your own ROM file.", WHITE);
@@ -1282,7 +1355,7 @@ int main(int argc, char **argv)
     while (!s_quit) {
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job || s_page == HOME ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
-        tend_lean(); tend_build(); tend_pictures();
+        tend_lean(); tend_build(); tend_pictures(); next_logo();
         if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "Press it again")) s_note[0] = 0; }
         draw();
     }
