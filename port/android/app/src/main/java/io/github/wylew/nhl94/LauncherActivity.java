@@ -32,6 +32,16 @@ public class LauncherActivity extends ScreenActivity {
         });
     }
 
+    /** Progress goes to the launcher the way a picked file does, as a name without a file. */
+    public void getPictures(String unused) {
+        String folder = getCacheDir() + "/";
+        Pictures.start(this, news -> {
+            try { onNativeDropFile(folder + news); } catch (UnsatisfiedLinkError e) { /* the launcher has gone; the pictures still come */ }
+        });
+    }
+
+    public void stopPictures(String unused) { Pictures.stop(); }
+
     public void play(String game) {
         runOnUiThread(() -> startActivity(new Intent(this, GameActivity.class).putExtra("game", game)));
     }

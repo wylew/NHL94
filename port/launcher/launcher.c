@@ -628,10 +628,10 @@ enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main 
 #define SET_ROWS (SETTINGS_N - FIRST_SET + !PHONE)                  /* with the applications menu at the end */
 #define HELP_PAGES 3
 static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026", "PWHL" };
-static int s_page, s_sel, s_help;
+static int s_page, s_sel, s_help, s_getting = -1, s_to_get;         /* s_getting: how many players' photos have been looked for, or -1 */
 
 static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
-static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 1 : lead() + s_files_n) : 1; }
+static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 2 : lead() + s_files_n) : 1; }
 static int shown(void) { return s_page == SETTINGS && PHONE ? 9 : 8; }
 static void choose(int row)
 {
@@ -734,10 +734,17 @@ static void draw_roms(void)
 {
     setup("ROM Files");
     if (PHONE) {
-        int y = wrapped(56, 42, 272, "Choose the .bin or .md file on this device. A .zip works too, with the ROM or with PWHL logos and photos inside. The app keeps its own copy.", WHITE, 0) + 5;
+        int y = wrapped(56, 42, 272, "Choose the .bin or .md file, or a .zip with one in it. The app keeps its own copy.", WHITE, 0) + 5;
         for (int g = 0; g < PWHL; g++) { big(56, y, GAMES[g].name, WHITE); text(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
-        metal(100, 122, 184, 24); box(100, 122, 184, 24, COAL); big_centred(100, 184, 130, "Choose a File", WHITE); if (!s_touch) cursor(100, 122, 184, 24);
-        spot(92, 114, 200, 40, ID_ROW); help_line("The app comes without any games in it.", WHITE); return;
+        for (int i = 0; i < 2; i++) {
+            char t[60] = "Choose a File"; int at = 104 + i * 27;
+            if (i) { if (s_getting < 0) strcpy(t, "Get PWHL Photos"); else snprintf(t, sizeof t, "Stop: %d of %d", s_getting, s_to_get); }
+            metal(100, at, 184, 20); box(100, at, 184, 20, COAL);
+            if (i && s_getting >= 0 && s_to_get) box(100, at, 184 * s_getting / s_to_get, 20, (C){ 78, 36, 140, 255 });
+            big_centred(100, 184, at + 6, t, WHITE); if (!s_touch && s_sel == i) cursor(100, at, 184, 20);
+            spot(92, at - 3, 200, 26, ID_ROW + i);
+        }
+        help_line(s_getting >= 0 ? "Getting photos and logos from the league's website. You can play meanwhile." : s_sel && !s_touch ? "Gets the players' photos and team logos from the league's website." : "The app comes without any games or photos in it.", WHITE); return;
     }
     for (int r = 0; r < shown() && r + s_scroll < rows(); r++) {
         static const char *const TAG[] = { "", "", "Works", "Not yet", "Zip", "No" }; const C tag[] = { WHITE, WHITE, GREEN, GOLD, GOLD, SOFT };
@@ -819,9 +826,9 @@ static void draw_prompts(void)
     const char *a = NULL, *b = s_page == HOME ? PHONE ? "Leave" : "Quit" : s_page == ROMS && s_browsing ? "Up a folder" : "Back"; int i = s_sel - lead();
     if (s_page == HOME) a = s_sel < GAMES_N ? ((const char *[]){ "Choose the ROM", "Build and play", "Update and play", "Play" })[s_state[s_sel]] : s_sel == TO_QUIT ? "Quit" : "Open";
     else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : "Add";
-    else if (s_page == ROMS) a = PHONE ? "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
+    else if (s_page == ROMS) a = PHONE ? s_sel ? s_getting < 0 ? "Get photos" : "Stop" : "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
     else a = "Next page";
-    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : s_page == ROMS && PHONE ? NULL : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
+    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
     prompts(204, p, LEN(p), s_page == HELP ? WHITE : INK);
 }
 
@@ -844,8 +851,17 @@ static void draw(void)
 static void use_rom(const char *path)
 {
     int added = 0; const char *name = strrchr(path, '/'); char t[120];
-    if (PHONE && name && sscanf(name, "/pictures-%d.added", &added) == 1) {       /* LauncherActivity.java has put them in place */
+    if (PHONE && name && strstr(name, ".added") && sscanf(name, "/pictures-%d.added", &added) == 1) {       /* LauncherActivity.java has put them in place */
         snprintf(t, sizeof t, added == 1 ? "Added a PWHL picture." : "Added %d PWHL pictures.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
+    }
+    if (PHONE && name && (strstr(name, ".getting") || strstr(name, ".got"))) {      /* Pictures.java says how it's going */
+        int a = 0, b = 0;
+        if (sscanf(name, "/pictures-%d-of-%d.getting", &a, &b) == 2) { if (a > s_getting || !a) s_getting = a; s_to_get = b; return; }
+        s_getting = -1;
+        if (strstr(name, "stopped")) note("Stopped. The photos that came are kept.", GOLD);
+        else if (sscanf(name, "/pictures-%d-missing-%d.got", &a, &b) != 2 || !a) note("The league's website can't be reached. Are you online?", RED);
+        else { if (b) snprintf(t, sizeof t, "Got %d photos. The other %d players don't have one.", a, b); else snprintf(t, sizeof t, "Got all %d photos.", a); note(t, GREEN); }
+        return;
     }
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
     s_files_n = FILES - 1; add_file(path, path, 0);
@@ -891,7 +907,7 @@ static void click_row(int x)        /* x is where it was clicked, or -1 for a bu
         int i = s_sel + FIRST_SET;
         if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else add_to_menu();
     } else if (s_page == HELP) s_help = (s_help + 1) % HELP_PAGES;
-    else if (PHONE) java("pickRom", "");
+    else if (PHONE) { if (!s_sel) java("pickRom", ""); else if (s_getting < 0) { s_getting = s_to_get = 0; java("getPictures", ""); } else java("stopPictures", ""); }
     else if (s_sel < lead()) {
         if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
         else { const char *home = getenv("HOME"); open_folder(s_folder[0] ? s_folder : home ? home : "/"); choose(lead()); }
@@ -1015,7 +1031,7 @@ int main(int argc, char **argv)
     s_player = getenv("NHL94_PLAYER"); if (s_player && !*s_player) s_player = NULL;
 #endif
     /* Android can restart this screen inside the same process, for example when the phone's colors change. The last run's wish to quit isn't ours. */
-    s_quit = 0; s_quit_asked = 0; s_page = HOME; s_dir_x = s_dir_y = 0;
+    s_quit = 0; s_quit_asked = 0; s_getting = -1; s_page = HOME; s_dir_x = s_dir_y = 0;
     if (argc < 2 || !realpath(argv[1], s_home) || chdir(s_home)) { fprintf(stderr, "Start this with NHL94-Launcher.sh\n"); return 1; }
     mkdir("data", 0755);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");

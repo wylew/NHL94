@@ -17,6 +17,7 @@ adb install -r NHL94.apk
 adb shell settings put secure immersive_mode_confirmations confirmed      # the one-time "Viewing full screen" tip
 adb logcat -c
 problems=0
+expected_photos=$(awk -F, 'NR > 1 && $1 % 5 {n++} END {print n}' port/leagues/pwhl/roster_source.csv)
 # Is the launcher in front? $1 says when.
 in_front() { adb shell dumpsys activity activities | grep -E "(topResumedActivity|mResumedActivity).*$APP/.LauncherActivity" || { echo "PROBLEM: the launcher isn't showing $1"; problems=1; }; }
 adb shell am start -W -n $APP/.StartActivity; sleep 8; shot 1-first-start; in_front "after the first start"
@@ -29,7 +30,7 @@ python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
 # From the launcher's first screen: ROM Files, then the named file in Android's own file picker.
 pick() {
-  tap 192 135; [ "$1" = test.zip ] && shot 1b-rom-files; tap 192 134; sleep 3; shot "$2-file-picker"; at=
+  tap 192 135; [ "$1" = test.zip ] && shot 1b-rom-files; tap 192 114; sleep 3; shot "$2-file-picker"; at=
   for attempt in 1 2 3 4 5 6; do      # new files take a moment to be listed
     adb shell uiautomator dump /data/local/tmp/ui.xml; adb pull /data/local/tmp/ui.xml shots/picker.xml
     at="$(python3 - "$1" <<'P'
@@ -57,6 +58,31 @@ P
 adb push pictures.zip /sdcard/Download/pictures.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/pictures.zip; sleep 4
 pick pictures.zip 5a; shot 5b-pictures-added
 found=$(adb shell "cd $FILES/data/pwhl/roster && ls . logos photos" | tr -d '\r' | grep -c png)
+# Get PWHL Photos, from a stand-in for the league's website on this computer. The one face in it is NASA's, in the public domain.
+curl -sSL --retry 3 -o face.png https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png
+cat > stand_in.py <<'P'
+import http.server, json
+face = open("face.png", "rb").read()
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        part, me, data = self.path.split("/"), "http://10.0.2.2:8125", None
+        if part[1] == "media":      # every 5th has no picture, and the next ones a broken one first
+            n = int(part[2]); urls = [] if n % 5 == 0 else ["/broken", "/face"] if n % 5 == 1 else ["/face"]
+            data = json.dumps({"SiteKit": {"Player": [{"id": str(9 - i), "url": me + u, "is_primary": str(int(i == 0)), "deleted": "0", "title": "x"} for i, u in enumerate(urls)]}}).encode()
+        elif part[1] == "broken": data = b"\x89PNG no more"
+        elif part[1] in ("face", "logos"): data = face
+        elif part[1] == "wiki": data = json.dumps({"query": {"pages": {"1": {"extract": "someone else", "original": {"source": me + "/face"}}}}}).encode()
+        self.send_response(200 if data else 404); self.end_headers(); self.wfile.write(data or b"")
+http.server.ThreadingHTTPServer(("", 8125), Handler).serve_forever()
+P
+python3 stand_in.py & stand_in=$!
+adb shell touch $FILES/pictures_test.txt; adb shell chmod 666 $FILES/pictures_test.txt
+tap 192 135; tap 192 141; shot 5c-getting
+for i in $(seq 1 60); do sleep 3; [ "$(adb shell ls $FILES/data/pwhl/roster/photos | grep -c jpg)" -ge "$expected_photos" ] && break; done
+sleep 6; shot 5d-got; kill $stand_in
+photos=$(adb shell ls $FILES/data/pwhl/roster/photos | grep -c jpg); adb pull $FILES/data/pwhl/roster/photos/SEA-2.jpg shots/one-photo.jpg
+adb shell rm $FILES/pictures_test.txt; key KEYCODE_BACK
 tap 192 146; tap 300 53; shot 6-settings
 tap 64 14; tap 192 157; shot 7-help
 tap 64 14; tap 192 103; sleep 8; shot 8-game; sleep 1; shot 9-game-later
@@ -71,6 +97,7 @@ key KEYCODE_BACK; shot 13-back-closes-menu
 key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1; sleep 4; shot 14-back-in-the-game-after-home
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | grep $APP
 key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
+[ "$photos" = "$expected_photos" ] || { echo "PROBLEM: $photos photos came, not $expected_photos"; problems=1; }
 [ "$found" = 4 ] || { echo "PROBLEM: the zip had 4 pictures, and $found came in"; problems=1; }
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }
@@ -86,7 +113,7 @@ adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
 import base64, glob, io
 from PIL import Image, ImageDraw
-files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0].rstrip("ab")))
+files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0].rstrip("abcd")))
 sheet = Image.new("RGB", (3 * 604, (len(files) + 2) // 3 * 290))
 for i, f in enumerate(files):
     try: im = Image.open(f).convert("RGB")
