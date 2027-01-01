@@ -47,7 +47,14 @@ pick test.zip 2; shot 4-not-a-supported-rom
 adb shell am force-stop $APP; key KEYCODE_HOME
 adb shell mkdir -p $FILES/data/nhl94; adb push test.bin $FILES/data/nhl94/rom.bin
 owner=$(adb shell stat -c %u /data/data/$APP); adb shell chown -R "$owner" $FILES/data; adb shell chmod -R 777 $FILES/data
+# With the ROM there, the PWHL's logos and photos come by themselves. Here they're from a stand-in on this computer.
+python3 port/tools/pictures_stand_in.py 8125 http://10.0.2.2:8125 & stand_in=$!
+adb shell touch $FILES/pictures_test.txt; adb shell chmod 666 $FILES/pictures_test.txt; adb shell dumpsys connectivity | grep -i "active default network"
 adb shell am start -W -n $APP/.StartActivity; sleep 5; shot 5-ready
+R=$FILES/data/pwhl/roster
+for i in $(seq 1 60); do adb shell ls $R/pictures.done && break; [ "$i" = 8 ] && adb shell ls $R/photos | head -3; sleep 3; done
+sleep 2; shot 5c-pictures-in; kill $stand_in
+photos=$(adb shell ls $R/photos | grep -c jpg); logos=$(adb shell ls $R/logos | grep -c -E "png|jpg")
 python3 - <<'P'
 import struct, zipfile, zlib
 part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -57,32 +64,7 @@ with zipfile.ZipFile("pictures.zip", "w") as z:
 P
 adb push pictures.zip /sdcard/Download/pictures.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/pictures.zip; sleep 4
 pick pictures.zip 5a; shot 5b-pictures-added
-found=$(adb shell "cd $FILES/data/pwhl/roster && ls . logos photos" | tr -d '\r' | grep -c png)
-# Get PWHL Photos, from a stand-in for the league's website on this computer. The one face in it is NASA's, in the public domain.
-curl -sSL --retry 3 -o face.png https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png
-cat > stand_in.py <<'P'
-import http.server, json
-face = open("face.png", "rb").read()
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_GET(self):
-        part, me, data = self.path.split("/"), "http://10.0.2.2:8125", None
-        if part[1] == "media":      # every 5th has no picture, and the next ones a broken one first
-            n = int(part[2]); urls = [] if n % 5 == 0 else ["/broken", "/face"] if n % 5 == 1 else ["/face"]
-            data = json.dumps({"SiteKit": {"Player": [{"id": str(9 - i), "url": me + u, "is_primary": str(int(i == 0)), "deleted": "0", "title": "x"} for i, u in enumerate(urls)]}}).encode()
-        elif part[1] == "broken": data = b"\x89PNG no more"
-        elif part[1] in ("face", "logos"): data = face
-        elif part[1] == "wiki": data = json.dumps({"query": {"pages": {"1": {"extract": "someone else", "original": {"source": me + "/face"}}}}}).encode()
-        self.send_response(200 if data else 404); self.end_headers(); self.wfile.write(data or b"")
-http.server.ThreadingHTTPServer(("", 8125), Handler).serve_forever()
-P
-python3 stand_in.py & stand_in=$!
-adb shell touch $FILES/pictures_test.txt; adb shell chmod 666 $FILES/pictures_test.txt
-tap 192 135; tap 192 141; shot 5c-getting
-for i in $(seq 1 60); do sleep 3; [ "$(adb shell ls $FILES/data/pwhl/roster/photos | grep -c jpg)" -ge "$expected_photos" ] && break; done
-sleep 6; shot 5d-got; kill $stand_in
-photos=$(adb shell ls $FILES/data/pwhl/roster/photos | grep -c jpg); adb pull $FILES/data/pwhl/roster/photos/SEA-2.jpg shots/one-photo.jpg
-adb shell rm $FILES/pictures_test.txt; key KEYCODE_BACK
+found=$(adb shell "find $R -name '*.png' -size -1024c" | grep -c png)      # the stand-in's are larger
 tap 192 146; tap 300 53; shot 6-settings
 tap 64 14; tap 192 157; shot 7-help
 tap 64 14; tap 192 103; sleep 8; shot 8-game; sleep 1; shot 9-game-later
@@ -98,6 +80,7 @@ key KEYCODE_HOME; sleep 2; adb shell monkey -p $APP -c android.intent.category.L
 adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | grep $APP
 key KEYCODE_BACK; hold 102 148 60; hold -68 -29 60; hold -68 -29 60; sleep 4; shot 15-quit-to-launcher
 [ "$photos" = "$expected_photos" ] || { echo "PROBLEM: $photos photos came, not $expected_photos"; problems=1; }
+[ "$logos" = 13 ] || { echo "PROBLEM: $logos logos came, not 13"; problems=1; }
 [ "$found" = 4 ] || { echo "PROBLEM: the zip had 4 pictures, and $found came in"; problems=1; }
 adb shell pidof $APP || { echo "PROBLEM: the launcher is gone"; problems=1; }
 adb shell pidof $APP:game && { echo "PROBLEM: the game is still running after quitting"; problems=1; }

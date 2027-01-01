@@ -7,6 +7,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +42,8 @@ static void java(const char *method, const char *text) { fprintf(stderr, "java: 
 
 static const char *s_player;                 /* the AppImage's player */
 #define READY_MADE (PHONE || s_player)      /* nothing to build */
+static int s_getting = -1, s_to_get;         /* how many PWHL players' photos have been looked for, or -1, and of how many */
+static void first_pictures(void);
 
 #define W 384       /* 5 times this is 1080p */
 #define H 216
@@ -533,7 +538,7 @@ static void add_rom(int g, const char *rom)
     if (in) fclose(in);
     if (fine && crc_file(to) == GAMES[g].crc) { snprintf(buf, sizeof buf, "%s/rom.bin", dir); fine = !rename(to, buf); } else { fine = 0; unlink(to); }
     snprintf(t, sizeof t, fine ? "%s is ready to play." : "%s couldn't be copied. Is the storage full?", GAMES[g].name);
-    note(t, fine ? GREEN : RED); check_games();
+    note(t, fine ? GREEN : RED); check_games(); if (fine) first_pictures();
 }
 
 static void start_build(int g, const char *rom, int then_play)
@@ -590,6 +595,51 @@ static void tend_build(void)
 static void stop_build(void) { if (s_job) { kill(-s_job, SIGTERM); waitpid(s_job, NULL, 0); s_job = 0; close(s_job_out); if (s_job_log) fclose(s_job_log); s_job_log = NULL; note("Stopped. It picks up where it left off next time.", GOLD); check_games(); } }
 
 static int s_dir_x, s_dir_y;
+/* ---- the PWHL's logos and photos, which come by themselves the first time ---- */
+static pid_t s_pictures; static int s_pictures_out = -1;
+static void stop_pictures(void) { if (PHONE) java("stopPictures", ""); else if (s_pictures) kill(-s_pictures, SIGTERM); }
+static void get_pictures(int asked)
+{
+    if (s_getting >= 0) return;
+    if (PHONE) { s_getting = s_to_get = 0; java("getPictures", asked ? "asked" : ""); return; }
+    char self[PATH], dir[PATH + 32]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 16); int fd[2]; if (n <= 0 || pipe(fd)) return;
+    self[n] = 0; strcpy(strrchr(self, '/'), "/pictures");
+    snprintf(dir, sizeof dir, "%s/data/pwhl", s_home); mkdir(dir, 0755); strcat(dir, "/roster");
+    s_pictures = fork();
+    if (!s_pictures) {
+#ifdef __linux__
+        prctl(PR_SET_PDEATHSIG, SIGTERM);       /* it ends with the launcher, whatever way that ends */
+#endif
+        setpgid(0, 0); dup2(fd[1], 1); close(fd[0]); close(fd[1]); execl(self, self, dir, (char *)NULL); _exit(127); }
+    close(fd[1]); if (s_pictures < 0) { s_pictures = 0; close(fd[0]); return; }
+    fcntl(fd[0], F_SETFL, O_NONBLOCK); fcntl(fd[0], F_SETFD, FD_CLOEXEC); s_pictures_out = fd[0]; s_getting = s_to_get = 0;
+}
+static void first_pictures(void)
+{
+    char done[PATH + 48]; snprintf(done, sizeof done, "%s/data/pwhl/roster/pictures.done", s_home);
+    if (s_state[PWHL] == READY && access(done, F_OK)) get_pictures(0);
+}
+static void pictures_news(const char *name)         /* from Pictures.java or pictures.cpp */
+{
+    int a = 0, b = 0; char t[120];
+    if (sscanf(name, "/pictures-%d-of-%d.getting", &a, &b) == 2) { if (a > s_getting || !a) s_getting = a; s_to_get = b; return; }
+    s_getting = -1;
+    if (strstr(name, "stopped")) note("Stopped. What came is kept.", GOLD);
+    else if (strstr(name, "waiting")) note("The PWHL logos and photos will come on Wi-Fi. To get them now, open ROM Files.", GOLD);
+    else if (strstr(name, "no-curl")) note("To get the PWHL logos and photos, install curl.", GOLD);
+    else if (sscanf(name, "/pictures-%d-missing-%d.got", &a, &b) != 2 || !a) note("The PWHL logos and photos didn't come. Are you online? They'll be tried again next time.", GOLD);
+    else { if (b) snprintf(t, sizeof t, "The PWHL logos and photos are in. %d players don't have a photo.", b); else snprintf(t, sizeof t, "The PWHL logos and photos are in."); note(t, GREEN); }
+}
+static void tend_pictures(void)
+{
+    static char line[200]; static int n; char c; ssize_t got;
+    if (!s_pictures) return;
+    while ((got = read(s_pictures_out, &c, 1)) == 1) { if (c != '\n') { if (n < (int)sizeof line - 1) line[n++] = c; continue; } line[n] = 0; n = 0; pictures_news(line); }
+    if (got < 0) return;            /* nothing new yet */
+    close(s_pictures_out); waitpid(s_pictures, NULL, 0); s_pictures = 0; n = 0;
+    if (s_getting >= 0) pictures_news("/pictures-stopped.got");
+}
+
 static void play(int g)
 {
     if (s_state[g] != READY) { start_build(g, NULL, 1); return; }
@@ -628,7 +678,7 @@ enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main 
 #define SET_ROWS (SETTINGS_N - FIRST_SET + !PHONE)                  /* with the applications menu at the end */
 #define HELP_PAGES 3
 static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026", "PWHL" };
-static int s_page, s_sel, s_help, s_getting = -1, s_to_get;         /* s_getting: how many players' photos have been looked for, or -1 */
+static int s_page, s_sel, s_help;
 
 static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
 static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 2 : lead() + s_files_n) : 1; }
@@ -680,6 +730,7 @@ static void draw_home(void)
     { int along = (int)(SDL_GetTicks() / 30 % 1500); if (along < W + 60) resurfacer(along, 180); }
     scoreboard(g, hour);
     if (s_note[0]) announce(s_note, s_note_colour);
+    else if (s_getting >= 0 && (g < 0 || g == PWHL)) { snprintf(t, sizeof t, "Getting the PWHL logos and photos: %d of %d. You can play meanwhile.", s_getting, s_to_get); announce(t, CYAN); }
     else if (g >= 0) {
         static const char *const NEED[] = { "Add your own ROM file to play it.", "Your ROM is here. Building it takes about 2 minutes.", "An update is ready to build.", NULL };
         centred(84, 216, 52, GAMES[g].detail, WHITE); centred(84, 216, 62, GAMES[g].more, SOFT);
@@ -855,12 +906,7 @@ static void use_rom(const char *path)
         snprintf(t, sizeof t, added == 1 ? "Added a PWHL picture." : "Added %d PWHL pictures.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
     }
     if (PHONE && name && (strstr(name, ".getting") || strstr(name, ".got"))) {      /* Pictures.java says how it's going */
-        int a = 0, b = 0;
-        if (sscanf(name, "/pictures-%d-of-%d.getting", &a, &b) == 2) { if (a > s_getting || !a) s_getting = a; s_to_get = b; return; }
-        s_getting = -1;
-        if (strstr(name, "stopped")) note("Stopped. The photos that came are kept.", GOLD);
-        else if (sscanf(name, "/pictures-%d-missing-%d.got", &a, &b) != 2 || !a) note("The league's website can't be reached. Are you online?", RED);
-        else { if (b) snprintf(t, sizeof t, "Got %d photos. The other %d players don't have one.", a, b); else snprintf(t, sizeof t, "Got all %d photos.", a); note(t, GREEN); }
+        pictures_news(name);
         return;
     }
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
@@ -907,7 +953,7 @@ static void click_row(int x)        /* x is where it was clicked, or -1 for a bu
         int i = s_sel + FIRST_SET;
         if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else add_to_menu();
     } else if (s_page == HELP) s_help = (s_help + 1) % HELP_PAGES;
-    else if (PHONE) { if (!s_sel) java("pickRom", ""); else if (s_getting < 0) { s_getting = s_to_get = 0; java("getPictures", ""); } else java("stopPictures", ""); }
+    else if (PHONE) { if (!s_sel) java("pickRom", ""); else if (s_getting < 0) get_pictures(1); else stop_pictures(); }
     else if (s_sel < lead()) {
         if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
         else { const char *home = getenv("HOME"); open_folder(s_folder[0] ? s_folder : home ? home : "/"); choose(lead()); }
@@ -1043,14 +1089,15 @@ int main(int argc, char **argv)
     make_font(); make_scenes(); check_games(); load_settings(); find_roms();
     int any = 0; for (int g = 0; g < GAMES_N; g++) any |= s_state[g];
     if (!any) note("Welcome. Start by adding a game from your own ROM file.", WHITE);
+    first_pictures();
     while (!s_quit) {
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job || s_page == HOME ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
-        tend_lean(); tend_build();
+        tend_lean(); tend_build(); tend_pictures();
         if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "Press it again")) s_note[0] = 0; }
         draw();
     }
-    stop_build();
+    stop_build(); if (!PHONE) stop_pictures();
     SDL_Quit();
     return 0;
 }

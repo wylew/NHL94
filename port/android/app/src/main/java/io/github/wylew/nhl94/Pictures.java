@@ -3,6 +3,7 @@ package io.github.wylew.nhl94;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 
 import org.json.JSONArray;
@@ -30,7 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Gets the players' photos and the teams' logos for this phone's own copy of the game, when asked to. Photos come from the league's
+ * Gets the players' photos and the logos for this phone's own copy of the game: by itself the first time, and when asked to. Photos come from the league's
  * statistics service, or from Wikipedia. launcher/faces.cpp finds each face and makes them all the same size. tools/get_pictures.py
  * does the same on a computer.
  */
@@ -45,7 +46,8 @@ final class Pictures {
 
     private String assets = "https://assets.leaguestat.com/pwhl",
         media = "https://lscluster.hockeytech.com/feed/index.php?feed=modulekit&key=446521baf8c38984&client_code=pwhl&fmt=json&view=player&category=media&player_id=",
-        wikipedia = "https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cextracts&piprop=original&exintro=1&explaintext=1&titles=";
+        wikipedia = "https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cextracts&piprop=original&exintro=1&explaintext=1&titles=",
+        badge = "https://res.cloudinary.com/pwhl-low/image/upload/c_fit,h_600,w_600/f_png/PWHL_Logo_Lockup_White_z8mr75";
     private final AtomicInteger answers = new AtomicInteger();
 
     private Pictures() { }
@@ -56,7 +58,9 @@ final class Pictures {
     static void stop() { stop = true; }
 
     /** Starts getting them, unless that's going on already. Progress is told from another thread. */
-    static void start(Context context, Progress progress) {
+    static void start(Context context, boolean byItself, Progress progress) {
+        ConnectivityManager network = context.getSystemService(ConnectivityManager.class);
+        if (byItself && network != null && network.getActiveNetwork() != null && network.isActiveNetworkMetered()) { progress.tell("pictures-waiting.got"); return; }      // not on someone's data plan
         synchronized (Pictures.class) { if (running) return; running = true; stop = false; }
         Context app = context.getApplicationContext();
         new Thread(() -> {
@@ -70,7 +74,7 @@ final class Pictures {
         File roster = new File(context.getExternalFilesDir(null), "data/pwhl/roster"), photos = new File(roster, "photos"), logos = new File(roster, "logos");
         if (!photos.isDirectory() && !photos.mkdirs() || !logos.isDirectory() && !logos.mkdirs()) throw new IOException();
         File test = new File(context.getExternalFilesDir(null), "pictures_test.txt");       // android/try_it.sh's stand-in, on the computer running the emulator
-        if (test.exists()) { assets = "http://10.0.2.2:8125"; media = assets + "/media/"; wikipedia = assets + "/wiki/"; }
+        if (test.exists()) { assets = "http://10.0.2.2:8125"; media = assets + "/media/"; wikipedia = assets + "/wiki/"; badge = assets + "/badge"; }
 
         List<String[]> players = new ArrayList<>();        // id, team, number, name
         try (BufferedReader in = new BufferedReader(new InputStreamReader(context.getAssets().open("pwhl/roster_source.csv"), StandardCharsets.UTF_8))) {
@@ -80,11 +84,13 @@ final class Pictures {
         AtomicInteger done = new AtomicInteger(), found = new AtomicInteger();
         progress.tell("pictures-0-of-" + players.size() + ".getting");
         ExecutorService pool = Executors.newFixedThreadPool(4);
-        for (String logo : LOGOS) pool.execute(() -> {
-            String[] l = logo.split(":");
+        List<String[]> wanted = new ArrayList<>();
+        wanted.add(new String[] { "PWHL", badge });
+        for (String logo : LOGOS) wanted.add(new String[] { logo.split(":")[0], assets + "/logos/" + logo.split(":")[1] });
+        for (String[] l : wanted) pool.execute(() -> {
             if (stop || new File(logos, l[0] + ".png").exists() || new File(logos, l[0] + ".jpg").exists()) return;
-            byte[] data = fetch(assets + "/logos/" + l[1]);
-            if (data != null && decode(data) != null) write(new File(logos, l[0] + l[1].substring(l[1].length() - 4)), data);
+            byte[] data = fetch(l[1]);
+            if (data != null && decode(data) != null) write(new File(logos, l[0] + (data[0] == (byte) 0x89 ? ".png" : ".jpg")), data);
         });
         for (String[] p : players) pool.execute(() -> {
             if (stop) return;
@@ -94,6 +100,7 @@ final class Pictures {
         });
         pool.shutdown();
         pool.awaitTermination(1, TimeUnit.HOURS);
+        if (!stop && answers.get() * 10 >= players.size() * 9) write(new File(roster, "pictures.done"), new byte[] { '1' });       // if not, the launcher tries again next time
         if (stop) progress.tell("pictures-stopped.got");
         else progress.tell("pictures-" + found.get() + "-missing-" + (answers.get() == 0 ? 0 : players.size() - found.get()) + ".got");
     }
