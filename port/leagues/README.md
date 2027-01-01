@@ -26,10 +26,11 @@ A team needs 1 to 4 goalies, 9 to 15 forwards and 6 to 15 defense, 26 players at
 
 The logos belong to the league and the headshots to the league and its players, so they aren't in the app or in this repo. You add your own copies, and the game shrinks them to 48 x 48 as it starts: logos in the console's colors, photos in eight grays like the ones of 1993.
 
-`tools/get_pictures.py` downloads them from the league's website to your computer. It only needs Python 3, and keeps pictures you already have.
+`tools/get_pictures.py` gets them on your computer. It finds each player's face and makes them all the same size, from up to five photos in the league's statistics service, or Wikipedia's if there are none. It needs Python 3 and OpenCV: `pip install opencv-python`.
 
 - **Linux:** open the launcher once, then run `python3 tools/get_pictures.py /path/to/NHL94-files`.
 - **Android:** run it on any computer. It makes `pwhl-pictures.zip`. Copy that to your phone, and pick it under ROM Files in the launcher.
+- **Check them:** `pwhl-photos.jpg` shows everyone, with a red frame around those without a good photo. To use another for someone, put it in the `own` folder the tool names, like `own/SEA-25.jpg`, and run it again. Any photo with her face in it will do.
 - **By hand:** put them in `data/pwhl/roster/`, inside `NHL94-files` on Linux or `Android/data/io.github.wylew.nhl94/files` on Android. A zip of your own works on Android too, if the files are named like this:
 
 | File | What it is |
