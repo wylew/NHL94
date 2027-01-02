@@ -1,5 +1,5 @@
 """Builds a league into your own cartridge ROM in memory, reads every team back out the way the game does, and compares it with the
-spreadsheets. Then checks that spreadsheets with mistakes are refused with a reason, and leave the ROM as it was.
+spreadsheets. Also checks the header of the ROM file that Save PWHL ROM makes. Then checks that spreadsheets with mistakes are refused with a reason, and leave the ROM as it was.
 
   python3 tools/check_league.py /path/to/nhl94.bin [leagues/pwhl]        (needs a C compiler)"""
 import csv, os, struct, subprocess, sys, tempfile, unicodedata
@@ -21,7 +21,8 @@ int main(int n, char **a)
     for (int i = 0; i < 5; i++) { char *s = calloc(1, 1 << 18); f = fopen(a[2 + i], "rb"); if (!f) return 9; if (!fread(s, 1, (1 << 18) - 1, f)) s[0] = 0; fclose(f); text[i] = s; }
     int teams = nhl94_league_apply(rom, text, NULL, why, sizeof why);
     if (!teams) { printf("%s\n", why); return memcmp(rom, was, sizeof rom) ? 8 : 1; }
-    f = fopen(a[7], "wb"); fwrite(rom, 1, 0x180000, f); return fclose(f);
+    nhl94_league_finish(rom);
+    f = fopen(a[7], "wb"); fwrite(rom, 1, LEAGUE_ROM_SIZE, f); return fclose(f);
 }'''
 
 
@@ -91,6 +92,8 @@ with tempfile.TemporaryDirectory() as d:
             assert got == [want[c] for c in ("G", "LD", "RD", "LW", "C", "RW", "X")], (team["team"], line)
     total = sum(u(a) for a in range(0, 0xFFAC0, 4) if a != 0x18C) & 0xFFFFFFFF
     assert total == u(0xFFADC), "the cartridge's own sum"
+    assert len(rom) == u(0x1A4) + 1 == 0x200000 and rom[0x120:0x12F] == rom[0x150:0x15F] == b"PWHL Hockey '94", "the saved ROM's header"
+    assert sum(struct.unpack(f">{(len(rom) - 0x200) // 2}H", rom[0x200:])) & 0xFFFF == w(0x18E), "the saved ROM's own sum"
     print(f"{t + 1} teams, {seen} players, their lines and ratings all read back as written")
 
     def edit(name, old, new, count=1):

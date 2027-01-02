@@ -650,6 +650,13 @@ static int put_title(Out *o, const Glyph glyph[128], int (*picture)(const char *
     return all;
 }
 
+/* The cartridge adds itself up when it starts, and stops at a red screen if the sum is wrong. Give it the new sum. */
+static void add_up(uint8_t *rom)
+{
+    uint32_t sum = 0; for (uint32_t a = 0; a < 0xFFAC0; a += 4) if (a != 0x18C) sum += u32(rom + a);
+    set32(rom + 0xFFADC, sum);
+}
+
 static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *))
 {
     static Glyph glyph[128]; Out o = { rom, CART }; uint32_t team[MAX_TEAMS], logo[MAX_TEAMS], ice[MAX_TEAMS], pics[MAX_TEAMS], at; int n = l->teams, all = 1;
@@ -699,10 +706,20 @@ static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *
     }
     if (!all) return fail(l, "one of the cartridge's tables wasn't where it should be");
     if (o.at > CART + SPACE) return fail(l, "this league is too big");
-    /* The cartridge adds itself up when it starts, and stops at a red screen if the sum is wrong. Give it the new sum. */
-    uint32_t sum = 0; for (uint32_t a = 0; a < 0xFFAC0; a += 4) if (a != 0x18C) sum += u32(rom + a);
-    set32(rom + 0xFFADC, sum);
+    add_up(rom);
     return 1;
+}
+
+/* 2 MB is a size real cartridges have, and ends right where the battery save's addresses begin. */
+void nhl94_league_finish(uint8_t *rom)
+{
+    static const char NAME[] = "PWHL Hockey '94";
+    memset(rom + CART + SPACE, 0xFF, LEAGUE_ROM_SIZE - CART - SPACE);
+    for (int at = 0x120; at <= 0x150; at += 0x30) { memset(rom + at, ' ', 48); memcpy(rom + at, NAME, sizeof NAME - 1); }       /* at home, and abroad */
+    set32(rom + 0x1A4, LEAGUE_ROM_SIZE - 1);
+    add_up(rom);                                /* this sum covers the header, except the header's own. So that one goes last. */
+    uint32_t sum = 0; for (uint32_t a = 0x200; a < LEAGUE_ROM_SIZE; a += 2) sum += u16(rom + a);
+    set16(rom + 0x18E, sum);
 }
 
 int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *, Picture *), char *why, size_t why_size)

@@ -9,5 +9,8 @@
 enum { LEAGUE_TEAMS, LEAGUE_COLORS, LEAGUE_GOALIES, LEAGUE_PLAYERS, LEAGUE_LINES, LEAGUE_FILES };
 extern const char *const nhl94_league_files[LEAGUE_FILES];
 int nhl94_league_apply(uint8_t *rom, const char *const text[LEAGUE_FILES], int (*picture)(const char *name, Picture *out), char *why, size_t why_size);
+/* Makes what nhl94_league_apply left in rom into a file of its own, for other emulators: its header and sums, and how long it is. */
+enum { LEAGUE_ROM_SIZE = 0x200000 };
+void nhl94_league_finish(uint8_t *rom);
 /* The title painting, 224 rows of nhl94_title_w dots by their place in the palette, or NULL when it's the cartridge's. */
 extern uint8_t *nhl94_title_art; extern int nhl94_title_w;

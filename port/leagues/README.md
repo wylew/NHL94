@@ -41,6 +41,18 @@ They belong to the league and the people in them, so they aren't in the app or i
 
 `.png` and `.jpg` both work. To touch one up, save it at exactly 48 x 48 and it's used dot for dot. Without a logo, a team has a puck with its letters, and without a photo, a player has the cartridge's blank one. Photos go by jersey number, so rename them if a player changes teams or numbers.
 
+## A ROM for handhelds and other emulators
+
+**Save PWHL ROM**, under ROM Files in the launcher, makes `PWHL 94.bin`. It's an ordinary 2 MB Genesis ROM, so it runs on things these apps don't, such as a Miyoo Mini Plus or a TrimUI Brick.
+
+- **Linux:** it's put in `NHL94-files`. **Android:** you choose where.
+- It's made from your NHL '94 ROM, with the logos and photos you have at that moment. If they're still on their way, it waits for them. Choose it a second time to save without waiting.
+- When the rosters change, update the app and save it again.
+- It doesn't have what the apps draw: widescreen, smoother animation, and hair in different colors. All of it is the stick's color.
+- It holds the whole game and the league's pictures, so keep it to yourself. Others can make their own from their cartridge.
+
+It was tried in PicoDrive and Genesis Plus GX.
+
 ## The title screen
 
 The lettering says PWHL HOCKEY, with the 94 in the corner. The H, L and HOCKEY are cut from your cartridge, and the P and W are drawn to match. A plain PWHL badge replaces the NHL's shield, unless you add the league's logo as `logos/PWHL.png`. The painting is `pwhl/title.png`, made from the project owner's photo and built into the app. To use another, put a `title.png` in your roster folder:
@@ -81,7 +93,7 @@ The stats are from the [SportsDataverse](https://github.com/sportsdataverse/fast
 
 ## How it works
 
-`game/nhl94_league.c` writes new tables after the cartridge's 1 MB, in the memory the game sees, and points the game's code at them. The banners' lettering is cut from the cartridge's own. A few numbers in the code change too, such as how many teams there are. Each is explained in `fix_code()`.
+`game/nhl94_league.c` writes new tables after the cartridge's 1 MB, in the memory the game sees, and points the game's code at them. The banners' lettering is cut from the cartridge's own. A few numbers in the code change too, such as how many teams there are. Each is explained in `fix_code()`. `game/nhl94_pwhl.c` is what both the game and the launcher call: one plays the result, and the other saves it as a file.
 
 Where the tables are and what's in them comes from the NHL '94 community, above all abdulahmad's [NHL94Genesis](https://github.com/abdulahmad/NHL94Genesis) and [C port](https://github.com/abdulahmad/NHL94Genesis-C-Port). The code here is our own.
 

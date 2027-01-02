@@ -3,10 +3,12 @@ package io.github.wylew.nhl94;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.widget.Toast;
 
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,9 +18,9 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** The first screen. launcher/launcher.c draws it and calls pickRom and play. */
+/** The first screen. launcher/launcher.c draws it and calls pickRom, saveRom and play. */
 public class LauncherActivity extends ScreenActivity {
-    private static final int PICK = 94;
+    private static final int PICK = 94, SAVE = 95;
     private static final long BIGGEST = 16 << 20;       // no supported ROM is near this
 
     @Override
@@ -30,6 +32,29 @@ public class LauncherActivity extends ScreenActivity {
             try { startActivityForResult(intent, PICK); }
             catch (ActivityNotFoundException e) { Toast.makeText(this, "This device has no file picker.", Toast.LENGTH_LONG).show(); }
         });
+    }
+
+    /** Asks where to put the ROM that the launcher has just made. */
+    public void saveRom(String name) {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
+            try { startActivityForResult(intent, SAVE); }
+            catch (ActivityNotFoundException e) { made().delete(); Toast.makeText(this, "This device has no file picker.", Toast.LENGTH_LONG).show(); }
+        });
+    }
+
+    private File made() { return new File(getExternalFilesDir(null), "data/pwhl/save.bin"); }
+
+    private boolean moveTo(Uri uri) {
+        try (InputStream in = new FileInputStream(made()); OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) return false;
+            byte[] block = new byte[65536];
+            for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
+        } catch (IOException | RuntimeException e) {        // storage apps throw all kinds of things
+            try { DocumentsContract.deleteDocument(getContentResolver(), uri); } catch (Exception gone) { /* half a file stays, and the launcher says it failed */ }
+            return false;
+        }
+        return true;
     }
 
     /** Progress goes to the launcher the way a picked file does, as a name without a file. */
@@ -56,6 +81,15 @@ public class LauncherActivity extends ScreenActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SAVE) {
+            Uri to = result == RESULT_OK && data != null ? data.getData() : null;
+            new Thread(() -> {
+                boolean saved = to != null && moveTo(to);
+                made().delete();
+                if (to != null) onNativeDropFile(new File(getCacheDir(), saved ? "rom.saved" : "rom.unsaved").getPath());      // the launcher says so, going by the name
+            }).start();
+            return;
+        }
         if (request != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         new Thread(() -> {

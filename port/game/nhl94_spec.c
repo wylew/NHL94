@@ -7,7 +7,6 @@
 #include "genesis_runtime.h"
 #include "nhl94_video.h"
 #include "nhl94_actors.h"
-#include "nhl94_league.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -78,60 +77,15 @@ static void nhl94_call_vblank(void)
 static void nhl94_call_hblank(void)      { recomp_call_addr(0x015E6Cu); }
 
 #ifdef NHL94_INTERPRET
-/* Another league: NHL94_LEAGUE=pwhl. Its files are built into the program (player/CMakeLists.txt), and any that's also in a
- * roster folder next to the saves is read from there instead. Only here: a converted program has the cartridge's own
- * addresses compiled into it. */
-#include "nhl94_league_data.h"
-static char *read_text(const char *path)
-{
-    FILE *f = fopen(path, "rb"); char *s = f ? malloc(0x40001) : NULL;
-    if (s) s[fread(s, 1, 0x40000, f)] = 0;
-    if (f) fclose(f);
-    return s;
-}
-/* roster/logos/SEA.png is Seattle's logo, SEA-ice.png one drawn for centre ice, and roster/photos/SEA-25.jpg the photo of her number 25.
- * They're the player's own files, and none are in the app. roster/title.png takes the place of the title painting that is. */
-#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_STATIC
-#define STBI_ONLY_PNG
-#define STBI_ONLY_JPEG
-#define STBI_MAX_DIMENSIONS 8192
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "../third_party/stb_image.h"
-#pragma GCC diagnostic pop
-static int s_pictures;
-static int find_picture(const char *name, Picture *p)
-{
-    static const char *const TYPE[] = { "png", "jpg" }; const char *dir = getenv("GENESIS_USER_DIR"); int channels;
-    for (int i = 0; i < 2; i++) {
-        char path[4200]; snprintf(path, sizeof path, "%s/roster/%s.%s", dir ? dir : ".", name, TYPE[i]);
-        FILE *f = fopen(path, "rb"); if (!f) continue;
-        p->rgba = stbi_load_from_file(f, &p->w, &p->h, &channels, 4); fclose(f);
-        if (!p->rgba) fprintf(stderr, "[league] can't read %s\n", path); else s_pictures++;
-        if (p->rgba) return 1;
-    }
-    if (!strcmp(name, "title")) { p->rgba = stbi_load_from_memory(PWHL_title, sizeof PWHL_title, &p->w, &p->h, &channels, 4); return p->rgba != NULL; }
-    return 0;
-}
+/* Another league: NHL94_LEAGUE=pwhl. Only here: a converted program has the cartridge's own addresses compiled into it. */
+#include "nhl94_pwhl.h"
 void game_rom_loaded(uint8_t *rom)          /* the engine calls this when the ROM is in place and nothing has run yet */
 {
-    const char *league = getenv("NHL94_LEAGUE"), *dir = getenv("GENESIS_USER_DIR"), *text[LEAGUE_FILES]; char *own[LEAGUE_FILES] = { 0 }, why[300]; int any = 0, teams;
+    const char *league = getenv("NHL94_LEAGUE"), *dir = getenv("GENESIS_USER_DIR"); int logos, photos;
     if (!league || strcmp(league, "pwhl")) return;
-    for (int i = 0; i < LEAGUE_FILES; i++) {
-        char path[4200]; snprintf(path, sizeof path, "%s/roster/%s", dir ? dir : ".", nhl94_league_files[i]);
-        own[i] = read_text(path); text[i] = own[i] ? own[i] : (const char *)NHL94_PWHL[i];
-        if (own[i]) { any = 1; fprintf(stderr, "[league] using %s\n", path); }
-    }
-    teams = nhl94_league_apply(rom, text, find_picture, why, sizeof why);
-    if (!teams && any) {
-        fprintf(stderr, "[league] your roster folder has a problem, so the built-in rosters are used. %s\n", why);
-        for (int i = 0; i < LEAGUE_FILES; i++) text[i] = (const char *)NHL94_PWHL[i];
-        teams = nhl94_league_apply(rom, text, find_picture, why, sizeof why);
-    }
-    for (int i = 0; i < LEAGUE_FILES; i++) free(own[i]);
-    if (!teams) { fprintf(stderr, "[league] %s\n", why); exit(1); }
-    fprintf(stderr, "[league] %d teams, %d pictures\n", teams, s_pictures);
+    int teams = nhl94_pwhl_apply(rom, dir ? dir : ".", &logos, &photos);
+    if (!teams) exit(1);
+    fprintf(stderr, "[league] %d teams, %d logos, %d photos\n", teams, logos, photos);
 }
 #endif
 

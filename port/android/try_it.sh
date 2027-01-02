@@ -30,7 +30,7 @@ python3 port/tools/test_rom.py test.bin && zip -q test.zip test.bin
 adb push test.zip /sdcard/Download/test.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/test.zip; sleep 4
 # From the launcher's first screen: ROM Files, then the named file in Android's own file picker.
 pick() {
-  tap 192 138; [ "$1" = test.zip ] && shot 1b-rom-files; tap 192 114; sleep 3; shot "$2-file-picker"; at=
+  tap 192 138; [ "$1" = test.zip ] && shot 1b-rom-files; tap 192 96; sleep 3; shot "$2-file-picker"; at=
   for attempt in 1 2 3 4 5 6; do      # new files take a moment to be listed
     adb shell uiautomator dump /data/local/tmp/ui.xml; adb pull /data/local/tmp/ui.xml shots/picker.xml
     at="$(python3 - "$1" <<'P'
@@ -65,6 +65,26 @@ P
 adb push pictures.zip /sdcard/Download/pictures.zip; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/pictures.zip; sleep 4
 pick pictures.zip 5a; shot 5b-pictures-added
 found=$(adb shell "find $R -name '*.png' -size -1024c" | grep -c png)      # the stand-in's are larger
+# Saving the PWHL ROM: first without the real cartridge, which has to be refused, then with a file of ours in place of the finished ROM.
+tap 192 138; tap 192 140; sleep 2; shot 5d-save-refused
+adb shell ls $FILES/data/pwhl/save.bin && { echo "PROBLEM: a ROM was made from something that isn't the cartridge"; problems=1; }
+adb push test.bin $FILES/data/pwhl/save.bin; adb shell touch $FILES/save_test.txt; adb shell chown "$owner" $FILES/data/pwhl/save.bin; adb shell chmod 666 $FILES/data/pwhl/save.bin $FILES/save_test.txt
+tap 192 140; sleep 4; shot 5e-save-picker; at=
+for attempt in 1 2 3 4 5; do
+  adb shell uiautomator dump /data/local/tmp/ui.xml; adb pull /data/local/tmp/ui.xml shots/save.xml
+  at="$(python3 - <<'P'
+import re
+t = open("shots/save.xml").read(); m = re.search(r'text="save"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t, re.I)
+if m: print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2)
+P
+)"
+  [ -n "$at" ] && break; sleep 3
+done
+adb shell input tap $at; sleep 4; shot 5f-saved
+saved=$(adb shell "find /sdcard/ -name 'PWHL 94.bin' 2>/dev/null" | tr -d '\r' | head -1)
+{ [ -n "$saved" ] && adb pull "$saved" saved.bin && cmp saved.bin test.bin; } || { echo "PROBLEM: the PWHL ROM wasn't saved"; problems=1; }
+adb shell ls $FILES/data/pwhl/save.bin && { echo "PROBLEM: the launcher's own copy of it is still there"; problems=1; }
+adb shell rm $FILES/save_test.txt; tap 132 14
 tap 192 149; tap 300 53; shot 6-settings
 tap 132 14; tap 192 160; shot 7-help
 tap 132 14; tap 192 105; sleep 8; shot 8-game; sleep 1; shot 9-game-later
@@ -96,7 +116,7 @@ adb shell dumpsys activity activities | grep -E "Hist|baseIntent" | head -20
 python3 -m pip install -q --user --break-system-packages pillow && python3 - <<'P'
 import base64, glob, io
 from PIL import Image, ImageDraw
-files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0].rstrip("abcd")))
+files = sorted(glob.glob("shots/*.png"), key=lambda f: int(f.split("/")[1].split("-")[0].rstrip("abcdef")))
 sheet = Image.new("RGB", (3 * 604, (len(files) + 2) // 3 * 290))
 for i, f in enumerate(files):
     try: im = Image.open(f).convert("RGB")

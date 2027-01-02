@@ -20,6 +20,12 @@
 #include <unistd.h>
 #include "nhl94_font.h"
 #include "cartridge.h"
+#ifdef NHL94_PLAYS_PWHL     /* player/CMakeLists.txt says so. Without it there's only the converted build, which can't. */
+#include "nhl94_pwhl.h"
+#else
+enum { PWHL_SAVED, PWHL_NOT_CARTRIDGE, PWHL_NOT_WRITTEN };
+static int nhl94_pwhl_save(const char *cartridge, const char *dir, const char *to, int *logos, int *photos) { (void)cartridge; (void)dir; (void)to; (void)logos; (void)photos; return PWHL_NOT_CARTRIDGE; }
+#endif
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -487,7 +493,7 @@ static uint32_t crc_file(const char *path)
 static int ends(const char *s, const char *end) { size_t a = strlen(s), b = strlen(end); return a >= b && !strcasecmp(s + a - b, end); }
 static int rom_like(const char *s) { return ends(s, ".bin") || ends(s, ".md") || ends(s, ".gen") || ends(s, ".smd") || ends(s, ".zip") || ends(s, ".7z"); }
 
-enum { DIR_UP, DIR_IN, ROM_GOOD, ROM_HOCKEY, ROM_ZIP, ROM_OTHER };
+enum { DIR_UP, DIR_IN, ROM_GOOD, ROM_HOCKEY, ROM_ZIP, ROM_OTHER, ROM_OURS };
 typedef struct { char path[PATH], label[256]; int kind, game; } File;
 #define FILES 400
 static File s_files[FILES]; static int s_files_n, s_scroll, s_browsing;
@@ -505,7 +511,8 @@ static void add_file(const char *path, const char *label, int only_good)
         else if (!memcmp(head + 0x100, "SEGA", 4)) {
             char title[49] = {0};
             for (int i = 0; i < 48; i++) title[i] = (char)toupper((unsigned char)head[0x150 + i]);
-            if (strstr(title, "NHL") || strstr(title, "HOCKEY")) f.kind = ROM_HOCKEY;
+            if (strstr(title, "PWHL HOCKEY '94")) f.kind = ROM_OURS;
+            else if (strstr(title, "NHL") || strstr(title, "HOCKEY")) f.kind = ROM_HOCKEY;
         }
         if (only_good && f.kind != ROM_HOCKEY) return;
     }
@@ -514,7 +521,7 @@ static void add_file(const char *path, const char *label, int only_good)
 }
 static int by_kind(const void *a, const void *b)
 {
-    static const int rank[] = { 0, 3, 1, 2, 4, 5 };
+    static const int rank[] = { 0, 3, 1, 2, 4, 5, 6 };
     const File *x = a, *y = b;
     return rank[x->kind] != rank[y->kind] ? rank[x->kind] - rank[y->kind] : strcasecmp(x->label, y->label);
 }
@@ -832,6 +839,39 @@ static void play(int g)
     } else note("", WHITE);
 }
 
+/* ---- the PWHL as a ROM file, for handhelds and anything else with a Genesis emulator ---- */
+#define PWHL_ROM "PWHL 94.bin"
+static int s_save_waits, s_saved_logos, s_saved_photos;     /* waits: for the pictures, which go into the file */
+static int can_save(void) { return READY_MADE && s_state[PWHL] == READY; }
+static void say_saved(void)
+{
+    char t[200];
+    if (!s_saved_logos && !s_saved_photos) snprintf(t, sizeof t, "Saved, without logos or photos. Get them here, then save it again.");
+    else snprintf(t, sizeof t, PHONE ? "Saved, with %d logos and %d photos. Copy it to your handheld's Genesis folder." : "Saved as " PWHL_ROM " in NHL94-files, with %d logos and %d photos.", s_saved_logos, s_saved_photos);
+    note(t, s_saved_logos == 12 && s_saved_photos ? GREEN : GOLD);
+}
+static void make_rom(void)
+{
+    char rom[PATH + 64], dir[PATH + 32], to[PATH + 64];
+    snprintf(rom, sizeof rom, "%s/data/%s/rom.bin", s_home, GAMES[ROM_OF(PWHL)].id);
+    snprintf(dir, sizeof dir, "%s/data/pwhl", s_home); mkdir(dir, 0755);
+    snprintf(to, sizeof to, PHONE ? "%s/data/pwhl/save.bin" : "%s/" PWHL_ROM, s_home);      /* LauncherActivity.java moves it to where the player wants it */
+    s_save_waits = 0;
+    /* save_test.txt is for android/try_it.sh, which has no real ROM: it puts a file there itself, to try the rest. */
+    int result = PHONE && !access("save_test.txt", F_OK) ? PWHL_SAVED : nhl94_pwhl_save(rom, dir, to, &s_saved_logos, &s_saved_photos);
+    if (result == PWHL_NOT_CARTRIDGE) note("It couldn't be made. Add your NHL '94 ROM again, then try once more.", RED);
+    else if (result == PWHL_NOT_WRITTEN) note("It couldn't be saved. Is the storage full?", RED);
+    else if (PHONE) java("saveRom", PWHL_ROM);
+    else say_saved();
+}
+static void save_rom(void)
+{
+    if (!can_save()) { note("Add your NHL '94 ROM first. The PWHL one is made from it.", GOLD); return; }
+    if (!s_save_waits && s_getting < 0 && !logos_in()) get_pictures(0);
+    if (!s_save_waits && s_getting >= 0) { s_save_waits = 1; note("The pictures go in the ROM, so it's saved when they're here. Choose it again to save it now.", CYAN); return; }
+    make_rom();
+}
+
 /* ---- pages: a main menu on the scoreboard, and three screens behind it, all laid out like the game's own ---- */
 enum { HOME, ROMS, SETTINGS, HELP };
 enum { ID_BACK = 1, ID_PREV, ID_NEXT, ID_ROW = 1000 };
@@ -842,8 +882,8 @@ enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main 
 static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026", "PWHL" };
 static int s_page, s_sel, s_help;
 
-static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
-static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 2 : lead() + s_files_n) : 1; }
+static int lead(void) { return s_browsing ? 1 : 2 + can_save(); }                /* commands above the files */
+static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 3 : lead() + s_files_n) : 1; }
 static int shown(void) { return s_page == SETTINGS && PHONE ? 9 : 8; }
 static void choose(int row)
 {
@@ -995,22 +1035,23 @@ static void draw_roms(void)
 {
     setup("ROM Files");
     if (PHONE) {
-        int y = wrapped(56, 42, 272, "Choose the .bin or .md file, or a .zip with one in it. The app keeps its own copy.", WHITE, 0) + 5;
+        int y = wrapped(56, 42, 272, "Pick a .bin, .md or .zip. The app copies it.", WHITE, 0) + 5;
         for (int g = 0; g < PWHL; g++) { big(56, y, GAMES[g].name, WHITE); shaded(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
-        for (int i = 0; i < 2; i++) {
-            char t[60] = "Choose a File"; int at = 104 + i * 27;
-            if (i) { if (s_getting < 0) strcpy(t, "Get PWHL Photos"); else snprintf(t, sizeof t, "Stop: %d of %d", s_getting, s_to_get); }
-            metal(100, at, 184, 20); box(100, at, 184, 20, COAL);
-            if (i && s_getting >= 0 && s_to_get) box(100, at, 184 * s_getting / s_to_get, 20, (C){ 78, 36, 140, 255 });
-            big_centred(100, 184, at + 6, t, WHITE); if (!s_touch && s_sel == i) cursor(100, at, 184, 20);
-            spot(92, at - 3, 200, 26, ID_ROW + i);
+        for (int i = 0; i < 3; i++) {
+            char t[60] = "Choose a File"; int at = 89 + i * 22;
+            if (i == 2) strcpy(t, s_save_waits ? "Save It Now" : "Save PWHL ROM");
+            if (i == 1) { if (s_getting < 0) strcpy(t, "Get PWHL Photos"); else snprintf(t, sizeof t, "Stop: %d of %d", s_getting, s_to_get); }
+            metal(100, at, 184, 14); box(100, at, 184, 14, COAL);
+            if (i == 1 && s_getting >= 0 && s_to_get) box(100, at, 184 * s_getting / s_to_get, 14, (C){ 78, 36, 140, 255 });
+            big_centred(100, 184, at + 3, t, i == 2 && !can_save() ? GRAY : WHITE); if (!s_touch && s_sel == i) cursor(100, at, 184, 14);
+            spot(92, at - 4, 200, 22, ID_ROW + i);
         }
-        help_line(s_getting >= 0 ? "Getting photos and logos from the league's website. You can play meanwhile." : s_sel && !s_touch ? "Gets the players' photos and team logos from the league's website." : "The app comes without any games or photos in it.", WHITE); return;
+        help_line(!s_touch && s_sel == 2 ? "A ROM file of the PWHL game, for handhelds and other Genesis emulators." : s_getting >= 0 ? "Getting photos and logos from the league's website. You can play meanwhile." : s_sel == 1 && !s_touch ? "Gets the players' photos and team logos from the league's website." : "The app comes without any games or photos in it.", WHITE); return;
     }
     for (int r = 0; r < shown() && r + s_scroll < rows(); r++) {
-        static const char *const TAG[] = { "", "", "Works", "Not yet", "Zip", "No" }; const C tag[] = { WHITE, WHITE, GREEN, GOLD, GOLD, SOFT };
+        static const char *const TAG[] = { "", "", "Works", "Not yet", "Zip", "No", "Emulators" }; const C tag[] = { WHITE, WHITE, GREEN, GOLD, GOLD, SOFT, SOFT };
         int row = r + s_scroll, y = 34 + r * 15, i = row - lead(), on = row == s_sel;
-        if (i < 0) big(54, y + 4, s_browsing ? "Stop browsing" : row ? "Browse folders" : "Search this computer", s_cart ? WHITE : CYAN);
+        if (i < 0) big(54, y + 4, s_browsing ? "Stop browsing" : row == 2 ? s_save_waits ? "Save PWHL ROM now" : "Save PWHL ROM" : row ? "Browse folders" : "Search this computer", s_cart ? WHITE : CYAN);
         else {
             const File *f = &s_files[i];
             big(54, y + 4, fitted(f->label, f->kind <= DIR_IN ? 34 : (268 - width(TAG[f->kind])) / 8), f->kind == ROM_GOOD || f->kind <= DIR_IN ? WHITE : SOFT);
@@ -1021,10 +1062,11 @@ static void draw_roms(void)
     }
     more_arrows(15);
     int i = s_sel - lead(); char t[160]; C c = WHITE;
-    if (i < 0) snprintf(t, sizeof t, "%s", s_browsing ? "Goes back to the ROMs that were found." : s_sel ? "Look for the file yourself. You can also drop it on this window." : !s_files_n ? "No hockey ROMs in Downloads, Documents, Desktop or Games. Try browsing for yours." : "Looks in Downloads, Documents, Desktop and Games.");
+    if (i < 0) snprintf(t, sizeof t, "%s", s_browsing ? "Goes back to the ROMs that were found." : s_sel == 2 ? "A ROM file of the PWHL game, for handhelds and other Genesis emulators." : s_sel ? "Look for the file yourself. You can also drop it on this window." : !s_files_n ? "No hockey ROMs in Downloads, Documents, Desktop or Games. Try browsing for yours." : "Looks in Downloads, Documents, Desktop and Games.");
     else if (s_files[i].kind == ROM_GOOD) { snprintf(t, sizeof t, "This is %s. It works.", GAMES[s_files[i].game].name); c = GREEN; }
     else if (s_files[i].kind == ROM_HOCKEY) snprintf(t, sizeof t, "A hockey ROM, but not a version that's supported yet.");
     else if (s_files[i].kind == ROM_ZIP) snprintf(t, sizeof t, "Unzip it first, then pick the .bin or .md file inside.");
+    else if (s_files[i].kind == ROM_OURS) snprintf(t, sizeof t, "For other emulators. Here, play the PWHL from the main menu.");
     else if (s_files[i].kind == ROM_OTHER) snprintf(t, sizeof t, "This isn't one of the supported ROMs.");
     else snprintf(t, sizeof t, "In %s", fitted(s_folder, 44));
     help_line(t, c);
@@ -1085,7 +1127,7 @@ static void draw_prompts(void)
     const char *a = NULL, *b = s_page == HOME ? PHONE ? "Leave" : "Quit" : s_page == ROMS && s_browsing ? "Up a folder" : "Back"; int i = s_sel - lead();
     if (s_page == HOME) a = s_sel < GAMES_N ? ((const char *[]){ "Choose the ROM", "Build and play", "Update and play", "Play" })[s_state[s_sel]] : s_sel == TO_QUIT ? "Quit" : "Open";
     else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : "Add";
-    else if (s_page == ROMS) a = PHONE ? s_sel ? s_getting < 0 ? "Get photos" : "Stop" : "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
+    else if (s_page == ROMS) a = s_sel == 2 && can_save() && !s_browsing ? "Save" : PHONE ? s_sel == 2 ? "Save" : s_sel ? s_getting < 0 ? "Get photos" : "Stop" : "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
     else a = "Next page";
     const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
     prompts(204, p, LEN(p), s_page == HELP ? WHITE : INK);
@@ -1117,11 +1159,14 @@ static void use_rom(const char *path)
         pictures_news(name);
         return;
     }
+    if (PHONE && name && !strcmp(name, "/rom.saved")) { say_saved(); return; }
+    if (PHONE && name && !strcmp(name, "/rom.unsaved")) { note("It couldn't be saved there. Try another place.", RED); return; }
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
     s_files_n = FILES - 1; add_file(path, path, 0);
     File f = s_files_n == FILES ? s_files[FILES - 1] : (File){ .kind = ROM_OTHER }; s_files_n = n; memcpy(&s_files[FILES - 1], keep, sizeof keep);
     if (f.kind == ROM_GOOD) { start_build(f.game, path, 0); go(HOME); choose(f.game); }
     else if (f.kind == ROM_ZIP) note(PHONE ? "There's no ROM in that zip file." : "That's a zip file. Unzip it first, then pick the .bin or .md file inside.", GOLD);
+    else if (f.kind == ROM_OURS) note("That one is for other emulators. Here, play the PWHL from the main menu.", GOLD);
     else if (f.kind == ROM_HOCKEY) note("That's a hockey ROM, but not a version that's supported yet.", GOLD);
     else note("That isn't one of the supported ROMs.", GOLD);
 }
@@ -1161,9 +1206,10 @@ static void click_row(int x)        /* x is where it was clicked, or -1 for a bu
         int i = s_sel + FIRST_SET;
         if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else add_to_menu();
     } else if (s_page == HELP) s_help = (s_help + 1) % HELP_PAGES;
-    else if (PHONE) { if (!s_sel) java("pickRom", ""); else if (s_getting < 0) get_pictures(1); else stop_pictures(); }
+    else if (PHONE) { if (!s_sel) java("pickRom", ""); else if (s_sel == 2) save_rom(); else if (s_getting < 0) get_pictures(1); else stop_pictures(); }
     else if (s_sel < lead()) {
-        if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
+        if (s_sel == 2) save_rom();
+        else if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
         else { const char *home = getenv("HOME"); open_folder(s_folder[0] ? s_folder : home ? home : "/"); choose(lead()); }
     } else { File f = s_files[s_sel - lead()]; if (f.kind <= DIR_IN) { open_folder(f.path); choose(lead()); } else use_rom(f.path); }
 }
@@ -1285,7 +1331,7 @@ int main(int argc, char **argv)
     s_player = getenv("NHL94_PLAYER"); if (s_player && !*s_player) s_player = NULL;
 #endif
     /* Android can restart this screen inside the same process, for example when the phone's colors change. The last run's wish to quit isn't ours. */
-    s_quit = 0; s_quit_asked = 0; s_getting = -1; s_play_at = 0; s_page = HOME; s_dir_x = s_dir_y = 0;
+    s_quit = 0; s_quit_asked = 0; s_getting = -1; s_play_at = 0; s_save_waits = 0; s_page = HOME; s_dir_x = s_dir_y = 0;
     if (argc < 2 || !realpath(argv[1], s_home) || chdir(s_home)) { fprintf(stderr, "Start this with NHL94-Launcher.sh\n"); return 1; }
     mkdir("data", 0755);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
@@ -1304,6 +1350,7 @@ int main(int argc, char **argv)
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job || s_page == HOME ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
         tend_lean(); tend_build(); tend_pictures();
+        if (s_save_waits && s_getting < 0) make_rom();
         if (s_play_at && s_page != HOME) s_play_at = 0;       /* changed their mind */
         if (s_play_at && (!s_logos_coming || SDL_TICKS_PASSED(SDL_GetTicks(), s_play_at))) { s_note[0] = 0; if (!logos_in()) note("Couldn't get every team logo, so the game drew its own. Are you online?", GOLD); play(PWHL); }
         if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "Press it again")) s_note[0] = 0; }
