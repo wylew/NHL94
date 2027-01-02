@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { NONE, FLAT, PATTERN, SETUP, BOARD, TITLE, PHOTO };
+enum { NONE, FLAT, PATTERN, SETUP, BOARD, TITLE, PHOTO, BRACKET };
 enum { CARDS_MAP = 0xE91C0, BOARD_MAP = 0xBDB6A, ROWS = 28 };
 /* ROM hacks replace these pictures, so they are found through the game's own instructions. A picture starts with offsets to
  * its palette and its map, and the map with its width and height. */
@@ -57,11 +57,11 @@ static uint32_t back(const GVDP *v, int x, int y)
 
 /* How much of a layer is this map from the ROM, in percent, or 0 if too little to be sure. Boxes drawn over it are fine. Only counts places where the map changes
  * from one cell to the next, so an empty layer never looks like a plain part of the map. */
-static int is_map(const GVDP *v, unsigned layer, unsigned map, int w)
+static int is_map_on(const GVDP *v, unsigned layer, int layer_w, unsigned map, int w)
 {
     int same = 0, all = 0, bases[32], votes[32], n = 0;
     for (int y = 0; y < ROWS; y++) for (int x = 1; x < w; x++) {
-        unsigned r = map + (unsigned)(y * w + x) * 2, p = layer + (unsigned)(y * 64 + x) * 2;
+        unsigned r = map + (unsigned)(y * w + x) * 2, p = layer + (unsigned)(y * layer_w + x) * 2;
         if (rom(r) == rom(r - 2)) continue;
         all++;
         if (word(v, p) - word(v, p - 2) != rom(r) - rom(r - 2)) continue;
@@ -74,6 +74,7 @@ static int is_map(const GVDP *v, unsigned layer, unsigned map, int w)
     for (int k = 0, best = 0; k < n; k++) if (votes[k] > best) { best = votes[k]; s_base = bases[k]; }   /* where its tiles start */
     return same * 4 > all ? same * 100 / all : 0;
 }
+static int is_map(const GVDP *v, unsigned layer, unsigned map, int w) { return is_map_on(v, layer, 64, map, w); }
 
 /* The blue pattern repeats 10 cells across and 4 down, and every 9 cells down. s_pattern is one repeat of it.
  * s_kept is a copy from a screen that has been up for half a second, so its tiles have certainly finished loading. */
@@ -111,7 +112,8 @@ int nhl94_screen_begin(const GVDP *v, int native_w)
             is_map(v, on, PATTERN_MAP, 40); s_kind = PATTERN; keep_pattern(v);      /* once more, to find where its tiles are */
         }
     } else if (plane == 6 && size == 1 && is_map(v, b, BOARD_MAP, 32)) s_kind = BOARD;
-    if (s_kind != PATTERN) s_steady = 0;
+    else if (plane == 6 && size == 3 && native_w == 320 && is_map_on(v, b, 128, PATTERN_MAP, 40)) { s_kind = BRACKET; keep_pattern(v); }
+    if (s_kind != PATTERN && s_kind != BRACKET) s_steady = 0;
     if (s_kind == TITLE) { memcpy(s_cram[0], s_cram[1], sizeof s_cram[0]); memcpy(s_cram[1], v->cram, sizeof s_cram[1]); }
     return s_kind != NONE;
 }
@@ -175,6 +177,14 @@ static uint32_t setup(const GVDP *v, int d, int y, int right)
     }
     if (in < steps + STEPS) return faded(v, nhl94_steps_colour(in - steps, y));
     return faded(v, nhl94_crowd_colour(d, y));
+}
+
+/* The playoffs' bracket is wider than the screen, and the game scrolls it. So there's more of the real thing to show, in front of the pattern. */
+static uint32_t bracket(const GVDP *v, int x, int y)
+{
+    int scroll = word(v, ((v->reg[13] & 0x3Fu) << 10) + (v->reg[11] & 2 ? (unsigned)y * 4 : 0)) & 0x3FF, on = (x - scroll) & 1023;
+    int i = tile_px(v, word(v, ((v->reg[2] & 0x38u) << 10) + (unsigned)((y >> 3) * 128 + (on >> 3)) * 2), on, y);
+    return i ? colour(v, i) : pattern(v, x, y);
 }
 
 /* A photo from a ROM hack: mirrored at the edge and falling off into the dark, without the menus and lettering over it. */
@@ -258,6 +268,7 @@ void nhl94_screen_sides(const GVDP *v, int line, const uint32_t *native, int nat
         switch (s_kind) {
         case FLAT:    c = native[right ? native_w - 1 : 0]; break;
         case PATTERN: c = pattern(v, right ? native_w - 1 + d : -d, line); break;
+        case BRACKET: c = bracket(v, right ? native_w - 1 + d : -d, line); break;
         case SETUP:   c = setup(v, d, line, right); break;
         case BOARD:   c = board(v, d, line, right); break;
         case PHOTO:   c = photo(v, d, line, right, native_w, pad); break;
@@ -265,5 +276,5 @@ void nhl94_screen_sides(const GVDP *v, int line, const uint32_t *native, int nat
         }
         out[right ? pad + native_w - 1 + d : pad - d] = c;
     }
-    if (s_kind == BOARD) sprites(v, line, native_w, out, width);
+    if (s_kind == BOARD || s_kind == BRACKET) sprites(v, line, native_w, out, width);
 }

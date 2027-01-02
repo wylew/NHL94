@@ -147,8 +147,8 @@ for i, row in enumerate(rows):
     cell = row.split(",")
     if cell[0] in score:                                            # from 55 to 85, best to worst
         a, b = score[cell[0]]
-        cell[4:7] = [str(round(55 + 30 * (0.7 * a + 0.3 * b - low) / (high - low))), str(max(1, min(6, round(a * 2 - 4)))), str(max(1, min(6, round(6 - b * 0.8))))]
+        cell[5:8] = [str(round(55 + 30 * (0.7 * a + 0.3 * b - low) / (high - low))), str(max(1, min(6, round(a * 2 - 4)))), str(max(1, min(6, round(6 - b * 0.8))))]
         rows[i] = ",".join(cell)
-        print(cell[0], "rating", cell[4])
+        print(cell[0], "rating", cell[5])
 with open(f"{DIR}/teams.csv", "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(rows))

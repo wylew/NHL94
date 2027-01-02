@@ -2,16 +2,16 @@
 # rating, offense and defense are filled in by tools/pwhl_ratings.py. offense and defense, 0 to 7, are for games the computer only
 # simulates; a higher defense lets more in. banner: the two halves of the name banner, in colors the game has everywhere:
 # black navy blue green darkgreen gold orange rust maroon, or two of them with a + for a checkered mix.
-team,city,nickname,arena,rating,offense,defense,banner_top,banner_bottom
-BOS,Boston,Fleet,Agganis Arena,85,3,1,darkgreen,black
-DET,Detroit,Clutch,Little Caesars Arena,57,3,4,black,maroon
-HAM,Hamilton,Havoc,TD Coliseum,55,3,4,gold,maroon
-MIN,Minnesota,Frost,Grand Casino Arena,75,4,3,navy+maroon,navy
-MTL,Montréal,Victoire,Place Bell,83,4,2,maroon,navy
-NY,New York,Sirens,Prudential Center,55,3,4,green+blue,navy
-OTT,Ottawa,Charge,Canadian Tire Centre,65,3,3,maroon,black
-SJ,San Jose,Sea Lions,SAP Center,69,3,3,orange,blue
-SEA,Seattle,Torrent,Climate Pledge Arena,70,4,4,darkgreen,darkgreen+navy
-TOR,Toronto,Sceptres,Coca-Cola Coliseum,70,3,3,blue,navy
-VAN,Vancouver,Goldeneyes,Pacific Coliseum,62,3,4,navy,rust
-VGS,Vegas,Vanguards,T-Mobile Arena,69,3,3,green,gold
+team,city,nickname,arena,conference,rating,offense,defense,banner_top,banner_bottom
+BOS,Boston,Fleet,Agganis Arena,East,85,3,1,darkgreen,black
+DET,Detroit,Clutch,Little Caesars Arena,West,57,3,4,black,maroon
+HAM,Hamilton,Havoc,TD Coliseum,East,55,3,4,gold,maroon
+MIN,Minnesota,Frost,Grand Casino Arena,West,75,4,3,navy+maroon,navy
+MTL,Montréal,Victoire,Place Bell,East,83,4,2,maroon,navy
+NY,New York,Sirens,Prudential Center,East,55,3,4,green+blue,navy
+OTT,Ottawa,Charge,Canadian Tire Centre,East,65,3,3,maroon,black
+SJ,San Jose,Sea Lions,SAP Center,West,69,3,3,orange,blue
+SEA,Seattle,Torrent,Climate Pledge Arena,West,70,4,4,darkgreen,darkgreen+navy
+TOR,Toronto,Sceptres,Coca-Cola Coliseum,East,70,3,3,blue,navy
+VAN,Vancouver,Goldeneyes,Pacific Coliseum,West,62,3,4,navy,rust
+VGS,Vegas,Vanguards,T-Mobile Arena,West,69,3,3,green,gold

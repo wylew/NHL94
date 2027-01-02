@@ -25,14 +25,14 @@ const char *const nhl94_league_files[LEAGUE_FILES] = { "teams.csv", "colors.csv"
 
 typedef struct { char name[32]; int number, start, hair; char pos; uint8_t rating[14]; uint32_t photo; } Player;
 typedef struct {
-    char abbr[4], city[20], nick[16], arena[28], banner[2][24];
+    char abbr[4], city[20], nick[16], arena[28], banner[2][24], conference[16];
     int rating, offense, defense, players, count[3];            /* goalies, forwards, defense */
     Player player[MAX_PLAYERS];
     uint8_t line[8][8], has_line[8], has_kit[2];
     uint16_t kit[2][16], logo_color[11];
     int has_logo; uint8_t logo[48 * 48], ice[48 * 32];
 } Team;
-typedef struct { Team team[MAX_TEAMS]; int teams; char *why; size_t why_size; const char *file; int row; } League;
+typedef struct { Team team[MAX_TEAMS]; int teams, playoffs; char *why; size_t why_size; const char *file; int row; } League;
 
 static int fail(League *l, const char *format, ...)
 {
@@ -158,6 +158,7 @@ static int read_teams(League *l, Csv *c)
         if (!words(l, c, "team", t->abbr, sizeof t->abbr) || !words(l, c, "city", t->city, 18) || !words(l, c, "nickname", t->nick, 15) ||
             !words(l, c, "arena", t->arena, 27) || !number(l, c, "rating", 0, 99, &t->rating) || !number(l, c, "offense", 0, 7, &t->offense) ||
             !number(l, c, "defense", 0, 7, &t->defense) || !words(l, c, "banner_top", t->banner[0], 24) || !words(l, c, "banner_bottom", t->banner[1], 24)) return 0;
+        plain(t->conference, sizeof t->conference, get(c, "conference"));
         l->teams++;
     }
     return l->teams >= 2 ? 1 : fail(l, "teams.csv needs at least two teams");
@@ -430,8 +431,9 @@ static void fix_code(Out *o, const League *l)
         put16(o, 0x66F4); put16(o, 0x4E75);                                                 /* taken already: another */
         set16(r + 0x18032, 0x4EF9); set32(r + 0x18034, draw);
     }
-    /* The playoffs need 16 teams, so the play modes go straight from a regular game to a shootout: when the mode is changed, step by
+    /* Without playoffs, the play modes go straight from a regular game to a shootout: when the mode is changed, step by
      * -1 from the first (round to the last) and by +1 from the last (round to the first). */
+    if (!l->playoffs) {
     uint32_t change = 0xF7942, stub = o->at, past = change + 4 + u16(r + change + 4);
     static const uint16_t STEP[] = { 0x4A47, 0x661A,       /* not the mode's row? */
         0x4A42, 0x6710,                                     /* not a change? */
@@ -439,6 +441,7 @@ static void fix_code(Out *o, const League *l)
     for (size_t i = 0; i < sizeof STEP / sizeof *STEP; i++) put16(o, STEP[i]);
     put16(o, 0x4EF9); put32(o, change + 6); put16(o, 0x4EF9); put32(o, past);
     set16(r + change, 0x4EF9); set32(r + change + 2, stub);
+    }
     /* The lightest player the roster screen can show. */
     set16(r + 0x8E92, LIGHTEST);
 }
@@ -448,7 +451,9 @@ static int is_cartridge(const uint8_t *r)
 {
     static const struct { uint32_t at, is; } SURE[] = { { 0xF7920, 0x0008001C }, { 0xF7924, 0x001C0003 }, { 0xF7932, 0x000C001C }, { 0xFEC62, 0x323C001B }, { 0xFBAC2, 0x3E3C001B },
         { 0xF73E6, 0x701C4EB9 }, { 0xF73F2, 0x701C4EB9 }, { 0xF79E4, 0x781ABE7C }, { 0x18032, 0x701A6100 }, { 0x1803A, 0x66F64E75 }, { 0x17C92, 0x000B000A }, { 0x17D34, 0xB47C0019 }, { 0x17D3A, 0x00047419 },
-        { 0xF7942, 0x4A476600 }, { 0x8E90, 0x0640008C }, { 0xFFAC0, 0x700091C8 }, { 0xFFADC, 0x8AB9F121 }, { TEAM_LIST, 0x5330 } };
+        { 0xF7942, 0x4A476600 }, { 0x8E90, 0x0640008C }, { 0xFFAC0, 0x700091C8 }, { 0xFFADC, 0x8AB9F121 },
+        { 0x17D52, 0x4278CEEC }, { 0x17D56, 0x31FC0007 }, { 0x17D70, 0x42680004 }, { 0x184AA, 0x42680004 }, { 0x17E04, 0x0C780002 }, { 0x17436, 0x327CCEF4 }, { 0x1743A, 0x207C0001 }, { 0x17604, 0x302A0004 },
+        { 0x17612, 0x302A0006 }, { 0x174CC, 0x43FA0210 }, { 0x174E4, 0x4A78CEEC }, { 0x1757E, 0x3238CEEC }, { TEAM_LIST, 0x5330 } };
     for (size_t i = 0; i < sizeof SURE / sizeof *SURE; i++) if (u32(r + SURE[i].at) != SURE[i].is) { fprintf(stderr, "[league] $%06X is %08X\n", SURE[i].at, u32(r + SURE[i].at)); return 0; }
     return 1;
 }
@@ -650,6 +655,100 @@ static int put_title(Out *o, const Glyph glyph[128], int (*picture)(const char *
     return all;
 }
 
+/* ---- the playoffs ----
+ * The cartridge's have 16 teams in four rounds, each one game or best of seven. These have 8, in two conferences of 4, and three rounds: best
+ * of three, then best of five twice. So they start in the cartridge's second round, with 8 teams that are already through. The rest is its own.
+ *
+ * A series is over at 4 wins, which many places in the code check. So we leave that, and give both teams 2 wins to begin with in a best of
+ * three and 1 in a best of five, and don't count those on the screen. The cup comes out at the right moment by itself.
+ *
+ * The game's memory: which draw, which game of the series (7 for single games), the round, and who won so far in bits. */
+enum { DRAWS = 32, DRAW = 0xCEE8, GAME = 0xCEEA, ROUND = 0xCEEC, WON = 0xCEF2, TREE = 0xCEF4 };
+
+/* The seats of 32 draws, and for each its 8 teams from best to worst, for home ice. Better teams finish higher more often, and everyone is in
+ * some of them: the game looks for a draw with the player's team in it. */
+static void draw_seats(const League *l, uint8_t seat[DRAWS][16], uint8_t best[DRAWS][8])
+{
+    int side[2][MAX_TEAMS], n[2] = { 0, 0 }; uint32_t dice = 94;
+    for (int t = 0; t < l->teams; t++) { int s = strcmp(l->team[t].conference, l->team[0].conference) != 0; side[s][n[s]++] = t; }
+    for (int d = 0; d < DRAWS; d++) {
+        int points[MAX_TEAMS], in[8], k = 0;
+        for (int t = 0; t < l->teams; t++) { dice = dice * 1103515245u + 12345u; points[t] = (l->team[t].rating + (int)(dice >> 16) % 31) * MAX_TEAMS + t; }       /* never equal */
+        for (int s = 0; s < 2; s++) {
+            int top[4], sure = side[s][d % n[s]];
+            for (int i = 0; i < 4; i++) {
+                top[i] = -1;
+                for (int j = 0; j < n[s]; j++) {
+                    int t = side[s][j], taken = 0; for (int q = 0; q < i; q++) taken |= top[q] == t;
+                    if (!taken && (top[i] < 0 || points[t] > points[top[i]])) top[i] = t;
+                }
+            }
+            if (sure != top[0] && sure != top[1] && sure != top[2]) top[3] = sure;
+            /* First place picks who to play, third or fourth, and takes the weaker. */
+            int pick = l->team[top[2]].rating < l->team[top[3]].rating ? 2 : 3; const int seats[4] = { top[0], top[pick], top[1], top[5 - pick] };
+            for (int i = 0; i < 4; i++) { in[k++] = top[i]; seat[d][s * 8 + i * 2] = seat[d][s * 8 + i * 2 + 1] = (uint8_t)seats[i]; }
+        }
+        for (int i = 0; i < 8; i++) for (int j = i; j > 0 && points[in[j]] > points[in[j - 1]]; j--) { int x = in[j]; in[j] = in[j - 1]; in[j - 1] = x; }
+        /* whoever was let in last can have fewer points than a team that stayed out, but never more than the three above it */
+        for (int i = 0; i < 8; i++) best[d][i] = (uint8_t)in[i];
+    }
+}
+static uint32_t put_code(Out *o, const uint16_t *code, size_t n) { o->at += o->at & 1; uint32_t at = o->at; for (size_t i = 0; i < n; i++) put16(o, code[i]); return at; }
+#define CODE(...) put_code(o, (const uint16_t[]){ __VA_ARGS__ }, sizeof (const uint16_t[]){ __VA_ARGS__ } / 2)
+#define WHOLE(a) (uint16_t)((a) >> 16), (uint16_t)(a)
+/* A call in place of some instructions, `bytes` long. */
+static void call(uint8_t *r, uint32_t at, uint32_t to, int bytes) { set16(r + at, 0x4EB9); set32(r + at + 2, to); for (int i = 6; i < bytes; i += 2) set16(r + at + (uint32_t)i, 0x4E71); }
+
+static int put_playoffs(Out *o, const League *l)
+{
+    static uint8_t seat[DRAWS][16], best[DRAWS][8]; uint8_t *r = o->rom; uint32_t at, seats;
+    draw_seats(l, seat, best);
+    o->at += o->at & 1; seats = o->at; for (int i = 0; i < DRAWS * 16; i++) put8(o, seat[i / 16][i % 16]);
+    at = o->at; for (int i = 0; i < DRAWS * 8; i++) put8(o, best[i / 8][i % 8]);
+    int all = move_table(r, SEATS, seats) == 2;
+
+    /* A new one begins in the second round, with nobody's wins left from the last one. */
+    call(r, 0x17D52, CODE(0x31FC, 1, ROUND, 0x4278, WON, 0x31FC, 7, GAME, 0x4E75), 10);
+    /* Wins to begin with, for the first round and the ones after it. */
+    set16(r + 0x17D70, 0x217C); set32(r + 0x17D72, 0x00020002); set16(r + 0x17D76, 4);
+    set16(r + 0x184AA, 0x217C); set32(r + 0x184AC, 0x00010001); set16(r + 0x184B0, 4);
+
+    /* Who's at home. The cartridge goes by the place in the bracket; this is by who finished higher: games 1 and 3 of a best of three, and 1, 2
+     * and 5 of a best of five. a0 is at the two teams, a1 at the game. */
+    at = CODE(0x7600, 0x7800, 0x1618, 0x1818,               /* d3 and d4: the teams */
+        0x3038, DRAW, 0xE748, 0x247C, WHOLE(at), 0xD4C0,    /* a2: this draw's teams, best first */
+        0x7400, 0x101A, 0xB003, 0x6706, 0xB004, 0x66F6, 0x7401,        /* d2: which of the two comes first there */
+        0x3F01, 0x3238, GAME, 0x303C, 0x0093,               /* the games the better one has at home, as bits. 7 is a single game */
+        0x0C78, 1, ROUND, 0x6604, 0x303C, 0x0085,
+        0x0300, 0x6604, 0x0842, 0, 0x321F,                  /* not this one: the other team */
+        0x4A42, 0x6610,
+        0x08A9, 0, 14, 0x1343, 1, 0x1344, 3, 0x4E75,        /* the first team at home */
+        0x08E9, 0, 14, 0x1344, 1, 0x1343, 3, 0x4E75);       /* the second, which the game calls flipped */
+    set16(r + 0x17E04, 0x4EF9); set32(r + 0x17E06, at);
+
+    /* The bracket. Each round's screen: its teams from the first round's on, as column and row, then the lines between them, then the scores. */
+    static const uint8_t ONE[] = { 7, 46,4, 46,10, 46,15, 46,21, 71,4, 71,10, 71,15, 71,21, 1, 57,2, 69,8, 3, 50,8, 50,18, 75,8, 75,18 },
+        TWO[] = { 11, 32,4, 32,10, 32,15, 32,21, 85,4, 85,10, 85,15, 85,21, 46,7, 46,18, 71,7, 71,18, 3, 43,2, 57,4, 69,6, 83,8, 1, 50,13, 75,13 },
+        THREE[] = { 13, 18,4, 18,10, 18,15, 18,21, 99,4, 99,10, 99,15, 99,21, 32,7, 32,18, 85,7, 85,18, 46,12, 71,12, 3, 29,2, 43,4, 83,6, 97,8, 0, 63,23 },
+        OVER[] = { 14, 18,4, 18,10, 18,15, 18,21, 99,4, 99,10, 99,15, 99,21, 32,7, 32,18, 85,7, 85,18, 46,12, 71,12, 58,23, 3, 29,2, 43,4, 83,6, 97,8, 255 };
+    static const struct { const uint8_t *is; size_t size; } SCREEN[5] = { { ONE, sizeof ONE }, { ONE, sizeof ONE }, { TWO, sizeof TWO }, { THREE, sizeof THREE }, { OVER, sizeof OVER } };
+    o->at += o->at & 1; at = o->at; o->at += 10;
+    for (int i = 0; i < 5; i++) { set16(r + at + (uint32_t)i * 2, o->at - at); for (size_t k = 0; k < SCREEN[i].size; k++) put8(o, SCREEN[i].is[k]); }
+    set32(r + 0x1743C, at); set16(r + 0x17438, TREE + 16);
+    /* The scores, without the wins that weren't. */
+    uint32_t less = CODE(0x0640, 0x002F, 0x0C78, 1, ROUND, 0x6602, 0x5340, 0x4E75);
+    call(r, 0x17604, CODE(0x302A, 4, 0x4EF9, WHOLE(less)), 8); call(r, 0x17612, CODE(0x302A, 6, 0x4EF9, WHOLE(less)), 8);
+    /* One page fewer to each side. */
+    static const uint16_t PAGES[] = { 0x3238, ROUND, 0x5341, 0xB27C, 2, 0x6302, 0x7202 }, HINT[] = { 0x0C78, 1, ROUND, 0x671E };
+    for (size_t i = 0; i < 7; i++) set16(r + 0x1757E + i * 2, PAGES[i]);
+    for (size_t i = 0; i < 4; i++) set16(r + 0x174E4 + i * 2, HINT[i]);
+    /* What the rounds are called, over the bracket and on the scoreboard. */
+    o->at += o->at & 1; at = o->at; put_words(o, "Playoffs"); put_words(o, "First Round"); put_words(o, "Conference Finals"); put_words(o, "Walter Cup Finals"); put_words(o, "Champions");
+    call(r, 0x174CC, CODE(0x43F9, WHOLE(at), 0x3038, ROUND, 0x4E75), 8);
+    all &= swap_words(r, 0x134B4, "Quarterfinal", "First Round ") & swap_words(r, 0x134C2, "Walter Cup Semifinal ", "Conference Final     ") & swap_words(r, 0xF7D5A, "New Playoffs/7 game ", "New Playoffs/Series ");
+    return all;
+}
+
 /* The cartridge adds itself up when it starts, and stops at a red screen if the sum is wrong. Give it the new sum. */
 static void add_up(uint8_t *rom)
 {
@@ -661,6 +760,10 @@ static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *
 {
     static Glyph glyph[128]; Out o = { rom, CART }; uint32_t team[MAX_TEAMS], logo[MAX_TEAMS], ice[MAX_TEAMS], pics[MAX_TEAMS], at; int n = l->teams, all = 1;
     l->row = 0;
+    /* Playoffs need two conferences of at least 4 teams each. */
+    int first = 0, second = -1, other = 0;
+    for (int t = 0; t < n; t++) { const char *c = l->team[t].conference; if (!strcmp(c, l->team[0].conference)) first++; else if (second < 0 || !strcmp(c, l->team[second].conference)) { other++; if (second < 0) second = t; } }
+    l->playoffs = first >= 4 && other >= 4 && first + other == n;
     if (!is_cartridge(rom)) return fail(l, "this needs the original NHL '94 cartridge, USA and Europe");
     cut_letters(rom, glyph);
     for (int t = 0; t < n; t++) for (const char *s = l->team[t].nick; *s; s++) { Glyph g; if (!glyph_for(glyph, *s, &g)) return fail(l, "the banners have no letter %c, in %s", *s, l->team[t].nick); }
@@ -686,12 +789,12 @@ static int build(uint8_t *rom, League *l, int (*picture)(const char *, Picture *
     });
     EVEN(); at = put_banners(&o, l, glyph, 1); if (!at) return 0; all &= move_table(rom, BLOCKS, at) > 0;
     EVEN(); at = put_banners(&o, l, glyph, 0); if (!at) return 0; all &= move_table(rom, BITMAPS, at) > 0;
-    /* The playoffs' brackets. They can't be reached, but the game may look, so every seat holds a real team. */
-    EVEN(); at = o.at; for (int i = 0; i < 32 * 16; i++) put8(&o, (uint32_t)(i % n)); all &= move_table(rom, SEATS, at) > 0;
+    /* Without playoffs their brackets can't be reached, but the game may look, so every seat holds a real team. */
+    if (!l->playoffs) { EVEN(); at = o.at; for (int i = 0; i < 32 * 16; i++) put8(&o, (uint32_t)(i % n)); all &= move_table(rom, SEATS, at) > 0; }
     all &= put_title(&o, glyph, picture);
     nhl94_hair_paint(rom); memset(nhl94_hair_of, 0, sizeof nhl94_hair_of);
     for (int t = 0; t < MAX_TEAMS; t++) for (int i = 0; i < l->team[t % n].players; i++) nhl94_hair_of[t][i] = (uint8_t)l->team[t % n].player[i].hair;
-    EVEN(); fix_code(&o, l);
+    EVEN(); fix_code(&o, l); if (l->playoffs) all &= put_playoffs(&o, l);
     if (o.at > CART + COPIED) return fail(l, "this league is too big");
     for (int t = 0; t < n; t++) {
         /* The first six are on the setup screen: the goalie and the first line, with one of the cartridge's blank photos if need be.

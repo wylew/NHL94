@@ -2,7 +2,7 @@
 
 The PWHL in the launcher is the original cartridge playing with other teams. As the game starts, its team tables are swapped in memory for ones made from the spreadsheets in `pwhl/`. Your ROM file isn't changed, and the PWHL has saves of its own.
 
-It has all twelve teams of 2026-27 and nobody else, for single games and shootouts. The rosters are from December 31, 2026, injured players included.
+It has all twelve teams of 2026-27 and nobody else, for single games, playoffs and shootouts. The rosters are from December 31, 2026, injured players included.
 
 ## Changing it
 
@@ -13,7 +13,7 @@ Edit the spreadsheets, then either:
 
 | File | What's in it |
 |---|---|
-| `teams.csv` | Names, arena, team rating, banner colors. The banners show the nickname, and the menus the city, as the game has always done. The first two are on the setup screen at the start, and the first is home |
+| `teams.csv` | Names, arena, conference, team rating, banner colors. The banners show the nickname, and the menus the city, as the game has always done. The first two are on the setup screen at the start, and the first is home |
 | `colors.csv` | Home and away jerseys, as `RRGGBB` |
 | `goalies.csv`, `players.csv` | Number, name, hand, weight, and ratings from 0 to 6 |
 | `lines.csv` | The eight sets of lines, by jersey number |
@@ -40,6 +40,16 @@ They belong to the league and the people in them, so they aren't in the app or i
 | `title.png` | Another [title painting](#the-title-screen) than the app's |
 
 `.png` and `.jpg` both work. To touch one up, save it at exactly 48 x 48 and it's used dot for dot. Without a logo, a team has a puck with its letters, and without a photo, a player has the cartridge's blank one. Photos go by jersey number, so rename them if a player changes teams or numbers.
+
+## The playoffs
+
+They follow the [PWHL's format for 2026-27](https://www.thepwhl.com/en/news/2026/october/02/pwhl-announces-2026-27-regular-season-schedule): the top four of each conference, a best-of-three first round where first place picks third or fourth, then best-of-five conference finals and Walter Cup Finals. The team that finished higher is at home for games 1 and 3 of a best of three, and for 1, 2 and 5 of a best of five.
+
+- **New Playoffs/Series** is that. **New Playoffs** is one game a round. **Continue Playoffs** picks up where you left off.
+- There's no season to play first, so who finished where is drawn, out of 32 draws made from the team ratings. Your team is always in.
+- They need two conferences of at least four teams each in `teams.csv`. Without that, the play modes for them are skipped.
+
+How it's done: the cartridge's playoffs have 16 teams in four rounds, so these start in its second. See `put_playoffs()` in `game/nhl94_league.c`.
 
 ## A ROM for handhelds and other emulators
 
@@ -86,7 +96,8 @@ The stats are from the [SportsDataverse](https://github.com/sportsdataverse/fast
 
 ## Not done yet
 
-- Playoffs. The game's bracket is for 16 teams, and this league's is for 8, so those play modes are skipped.
+- The cup on the bracket is still the cartridge's drawing of the Stanley Cup.
+- In the playoffs the computer makes first place's choice of opponent, and takes the lower rated team.
 - The scores from around the league are made up by the game.
 - The credits still say "Based on NHLPA 93", because that's who made what.
 - The [converted build](../README.md#the-converted-build) can't play it, because its addresses are fixed when it's built.

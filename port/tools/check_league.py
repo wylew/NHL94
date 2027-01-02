@@ -90,6 +90,19 @@ with tempfile.TemporaryDirectory() as d:
             want = next(x for x in lines if x["team"] == team["team"] and x["line"] == line)
             got = [club[i - 1]["number"] for i in rom[b + w(b + 6) + 8 * k:b + w(b + 6) + 8 * k + 7]]
             assert got == [want[c] for c in ("G", "LD", "RD", "LW", "C", "RW", "X")], (team["team"], line)
+    side = {i: team.get("conference") for i, team in enumerate(rows("teams"))}
+    if sorted(set(side.values())) != [""] and None not in side.values():
+        seats, ever = u(0x17D26), set()
+        for k in range(32):
+            row, best = rom[seats + k * 16:seats + k * 16 + 16], rom[seats + 512 + k * 8:seats + 520 + k * 8]
+            assert row[::2] == row[1::2] and sorted(row[::2]) == sorted(set(best)) and len(set(best)) == 8, "eight teams in a draw"
+            for half in (row[:8:2], row[8::2]):
+                assert len({side[t] for t in half}) == 1, "a conference on each side"
+                place = [sorted(half, key=best.index).index(t) + 1 for t in half]
+                assert place in ([1, 3, 2, 4], [1, 4, 2, 3]), "first place plays third or fourth"
+            ever |= set(row)
+        assert len(ever) == len(side), "every team is in some draw"
+        print("  32 playoff draws, with every team in some of them")
     total = sum(u(a) for a in range(0, 0xFFAC0, 4) if a != 0x18C) & 0xFFFFFFFF
     assert total == u(0xFFADC), "the cartridge's own sum"
     assert len(rom) == u(0x1A4) + 1 == 0x200000 and rom[0x120:0x12F] == rom[0x150:0x15F] == b"PWHL Hockey '94", "the saved ROM's header"

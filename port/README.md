@@ -112,8 +112,8 @@ To add a ROM to the converted build: add it to `roms.py` and to `launcher/launch
 ## Known limits
 
 - A new movement shows its original drawings for the first few hundredths of a second, until the in-betweens are made.
-- Screens we don't recognize keep black sides. Playoff and season screens, shootouts and the trophy scene haven't been checked.
-- Not tested yet: a full game, season and playoff modes, more than one player.
+- Screens we don't recognize keep black sides. Season screens, shootouts and the trophy scene haven't been checked.
+- Not tested yet: more than one player.
 - Set `NHL94_RENDER_TEST=1` with widescreen off to compare the drawing with the console's own picture.
 
 ## Credits and license
