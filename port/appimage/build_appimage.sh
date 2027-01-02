@@ -17,18 +17,19 @@ fetch runtime https://github.com/AppImage/type2-runtime/releases/download/202511
 chmod +x "$WORK/appimagetool"
 
 cmake -S "$PORT/player" -B "$WORK/make" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL2_SOURCE="$PORT/android/SDL" -DSDL_RPATH=OFF
-cmake --build "$WORK/make" --target nhl94 launcher SDL2 --parallel
+cmake --build "$WORK/make" --target nhl94 launcher pictures SDL2 --parallel
 
 for need in X11 WAYLAND ALSA PULSEAUDIO PIPEWIRE LIBUDEV; do     # SDL quietly leaves out what it finds no headers for
   grep -qrE "define (SDL_VIDEO_DRIVER_$need|SDL_AUDIO_DRIVER_$need|HAVE_${need}_H) 1" "$WORK/make/SDL2" --include=SDL_config.h || { echo "SDL was built without $need. Install its headers first."; exit 1; }
 done
 
 mkdir -p "$APP/usr/bin" "$APP/usr/lib" "$APP/usr/share/licenses/nhl94"
-install -m755 "$WORK/make/nhl94" "$WORK/make/launcher" "$APP/usr/bin/"
+install -m755 "$WORK/make/nhl94" "$WORK/make/launcher" "$WORK/make/pictures" "$APP/usr/bin/"
 install -m755 "$(find "$WORK/make/SDL2" -name 'libSDL2-2.0.so.0.*' -type f | head -1)" "$APP/usr/lib/libSDL2-2.0.so.0"
 strip "$APP"/usr/bin/* "$APP"/usr/lib/*
 install -m644 "$PORT/ENGINE-LICENSE.md" "$PORT/ENGINE-PERMISSIONS.md" "$PORT/engine/THIRD-PARTY-LICENSES.md" "$APP/usr/share/licenses/nhl94/"
 install -m644 "$PORT/android/SDL/LICENSE.txt" "$APP/usr/share/licenses/nhl94/SDL-LICENSE.txt"
+install -m644 "$PORT/third_party/facedetect/LICENSE" "$APP/usr/share/licenses/nhl94/FACE-FINDER-LICENSE.txt"
 install -m755 "$HERE/AppRun" "$APP/"
 install -m644 "$HERE/nhl94.desktop" "$HERE/nhl94.svg" "$APP/"
 

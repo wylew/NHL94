@@ -31,3 +31,9 @@ port/android/app/.cxx/
 port/android/local.properties
 *.apk
 *.keystore
+!port/leagues/pwhl/title.png
+# What tools/get_pictures.py makes
+pwhl-pictures/
+pwhl-downloads/
+pwhl-pictures.zip
+pwhl-photos.jpg

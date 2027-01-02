@@ -41,6 +41,8 @@ The same thing for phones and handhelds: the launcher, the drawing and the setti
 | NHL Hockey '94, USA and Europe | 1 MB | `9438F5DD` |
 | NHL 2026 - 94 Edition v5.1W, a community hack with current teams and rosters | 3 MB | `A9A06B92` |
 
+**PWHL** in the launcher plays from the first of these, with the twelve PWHL teams in place of its own. The launcher can also [save it as a ROM](leagues/README.md#a-rom-for-handhelds-and-other-emulators) for handhelds. See [leagues](leagues/README.md).
+
 To add another to the apps, add its size and CRC32 to `GAMES` in `launcher/launcher.c`, then test it: a hack that moves the game's code may need more work. The converted build needs [more](#how-the-conversion-finds-code).
 
 ## Controls
@@ -57,6 +59,8 @@ To add another to the apps, add its size and CRC32 to `GAMES` in `launcher/launc
 **Two players:** connect two controllers. The first is player 1 and the second is player 2, with the same buttons. Then set Players to one of the Two choices on the game's setup screen. Only player 1 can make quick saves.
 
 Quick saves (LB) keep working after you close the game, except in the [converted build](#the-converted-build). The game's own saves always do.
+
+The launcher's arena, scoreboard, Zamboni, menus and lettering come out of your own NHL '94 cartridge. The app has none of that art in it: until you add the ROM, the launcher shows simpler drawings of its own. NHL 2026 by itself works if its edition left those pictures alone.
 
 The launcher works with a controller too, and shows which button does what along the bottom. If it shows the wrong brand's buttons, start it from a terminal with `NHL94_BUTTONS=xbox`, `playstation` or `nintendo` in front.
 

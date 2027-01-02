@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern uint32_t m68k_read32(uint32_t addr);
 extern uint8_t  m68k_read8(uint32_t addr);
@@ -74,6 +75,19 @@ static void nhl94_call_vblank(void)
     recomp_call_addr(handler ? handler : 0x015E4Cu);
 }
 static void nhl94_call_hblank(void)      { recomp_call_addr(0x015E6Cu); }
+
+#ifdef NHL94_INTERPRET
+/* Another league: NHL94_LEAGUE=pwhl. Only here: a converted program has the cartridge's own addresses compiled into it. */
+#include "nhl94_pwhl.h"
+void game_rom_loaded(uint8_t *rom)          /* the engine calls this when the ROM is in place and nothing has run yet */
+{
+    const char *league = getenv("NHL94_LEAGUE"), *dir = getenv("GENESIS_USER_DIR"); int logos, photos;
+    if (!league || strcmp(league, "pwhl")) return;
+    int teams = nhl94_pwhl_apply(rom, dir ? dir : ".", &logos, &photos);
+    if (!teams) exit(1);
+    fprintf(stderr, "[league] %d teams, %d logos, %d photos\n", teams, logos, photos);
+}
+#endif
 
 #undef NHL94_NAME
 #ifdef NHL94_INTERPRET

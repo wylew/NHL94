@@ -7,6 +7,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +19,13 @@
 #include <time.h>
 #include <unistd.h>
 #include "nhl94_font.h"
+#include "cartridge.h"
+#ifdef NHL94_PLAYS_PWHL     /* player/CMakeLists.txt says so. Without it there's only the converted build, which can't. */
+#include "nhl94_pwhl.h"
+#else
+enum { PWHL_SAVED, PWHL_NOT_CARTRIDGE, PWHL_NOT_WRITTEN };
+static int nhl94_pwhl_save(const char *cartridge, const char *dir, const char *to, int *logos, int *photos) { (void)cartridge; (void)dir; (void)to; (void)logos; (void)photos; return PWHL_NOT_CARTRIDGE; }
+#endif
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -39,6 +49,8 @@ static void java(const char *method, const char *text) { fprintf(stderr, "java: 
 
 static const char *s_player;                 /* the AppImage's player */
 #define READY_MADE (PHONE || s_player)      /* nothing to build */
+static int s_getting = -1, s_to_get;         /* how many PWHL players' photos have been looked for, or -1, and of how many */
+static void first_pictures(void);
 
 #define W 384       /* 5 times this is 1080p */
 #define H 216
@@ -50,8 +62,11 @@ typedef struct { const char *id, *name, *detail, *more; uint32_t crc; long size;
 static const Game GAMES[] = {
     { "nhl94", "NHL Hockey '94", "The original cartridge", "USA and Europe release", 0x9438F5DDu, 1048576 },
     { "nhl26", "NHL 2026 - 94 Edition", "Community ROM hack, v5.1W", "Current NHL teams and rosters", 0xA9A06B92u, 3145728 },
+    { "pwhl", "PWHL - 94 Edition", "All 12 teams, 2026-27", "Plays from your NHL '94 ROM", 0, 0 },
 };
 #define GAMES_N LEN(GAMES)
+enum { PWHL = 2 };
+#define ROM_OF(g) ((g) == PWHL ? 0 : (g))     /* the PWHL has no ROM of its own: it's the cartridge, given other teams as it starts */
 enum { NO_ROM, NOT_BUILT, OUTDATED, READY };
 static int s_state[GAMES_N];
 
@@ -63,15 +78,23 @@ static const C BLACK = { 0, 0, 0, 255 }, WHITE = { 255, 255, 255, 255 }, SOFT = 
 
 static SDL_Window *s_window;
 static SDL_Renderer *s_draw;
-static SDL_Texture *s_font, *s_small, *s_scene[4], *s_screen, *s_large; static int s_large_k;
+static SDL_Texture *s_font, *s_small, *s_scene[4], *s_screen, *s_large, *s_plate, *s_frame, *s_panel, *s_zamboni, *s_letters; static int s_large_k;
 static char s_home[PATH], s_note[200];
 static C s_note_colour;
 
 /* ---- drawing ---- */
 static void box(int x, int y, int w, int h, C c) { SDL_SetRenderDrawColor(s_draw, c.r, c.g, c.b, c.a); SDL_RenderFillRect(s_draw, &(SDL_Rect){ x, y, w, h }); }
+/* A frame from the cartridge: its corners as they are, its sides as long as needed. `in` is how thick it is, `all` how big the picture of it. */
+static void framed(SDL_Texture *t, int in, int all, int x, int y, int w, int h)
+{
+    const int from[4] = { 0, in, all - in, all }, col[4] = { x, x + in, x + w - in, x + w }, row[4] = { y, y + in, y + h - in, y + h };
+    for (int v = 0; v < 3; v++) for (int u = 0; u < 3; u++) if (u != 1 || v != 1)
+        SDL_RenderCopy(s_draw, t, &(SDL_Rect){ from[u], from[v], from[u + 1] - from[u], from[v + 1] - from[v] }, &(SDL_Rect){ col[u], row[v], col[u + 1] - col[u], row[v + 1] - row[v] });
+}
 /* The game's gray metal frames: lit from the top left, 4 thick, around the given inside. */
 static void metal(int x, int y, int w, int h)
 {
+    if (s_cart) { box(x - 4, y - 4, w + 8, h + 8, BLACK); framed(s_frame, 3, 18, x - 3, y - 3, w + 6, h + 6); return; }
     box(x - 4, y - 4, w + 8, h + 8, BLACK); box(x - 3, y - 3, w + 6, h + 6, DARK); box(x - 3, y - 3, w + 5, h + 5, PALE);
     box(x - 2, y - 2, w + 4, h + 4, GRAY); box(x - 1, y - 1, w + 2, h + 2, PALE); box(x - 1, y - 1, w + 1, h + 1, DARK); box(x, y, w, h, BLACK);
 }
@@ -95,6 +118,7 @@ static int bits(unsigned v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
 static void make_font(void)
 {
     static const uint8_t FROM[7] = { 0, 0, 1, 2, 3, 4, 4 };
+    static const char OURS[] = " !\"#%'(),-./0123456789:;=?ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz+";
     for (int wide = 0; wide < 2; wide++) {
         int step = wide ? 8 : 6; SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 95 * step, 9, 32, SDL_PIXELFORMAT_ARGB8888);
         SDL_FillRect(s, NULL, 0);
@@ -106,6 +130,10 @@ static void make_font(void)
             }
             if (!wide) memcpy(out, in, 5);
             else { for (int x = 0; x < 7; x++) out[x] = in[FROM[x]]; if (bits(in[2]) >= 5 && bits(in[0]) < 5) out[4] |= in[2]; }
+            if (wide && s_cart && strchr(OURS, ch)) {       /* the cartridge's menu letters. It has other things in place of a few signs. */
+                uint32_t map = ART_FONT + c32(ART_FONT + 4) + 4; memset(out, 0, sizeof out);
+                for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) if (c_pixel(s_cart + ART_FONT + 10, c16(map + (uint32_t)ch * 2), x, y) == 1) out[x] |= (uint8_t)(1 << y);
+            }
             for (int y = 0; y < 8; y++) for (int x = 0; x < step; x++) if (out[x] >> y & 1) ((uint32_t *)((uint8_t *)s->pixels + y * s->pitch))[(ch - 32) * step + x] = 0xFFFFFFFFu;
         }
         SDL_Texture **t = wide ? &s_font : &s_small;
@@ -122,6 +150,7 @@ static int width(const char *s) { return (int)strlen(s) * 6; }
 static int wide(const char *s) { return (int)strlen(s) * 8 - 1; }
 static void text(int x, int y, const char *s, C c) { letters(s_small, 6, x, y, s, c); }
 static void big(int x, int y, const char *s, C c) { letters(s_font, 8, x + 1, y + 1, s, BLACK); letters(s_font, 8, x, y, s, c); }
+static void shaded(int x, int y, const char *s, C c) { text(x + 1, y + 1, s, BLACK); text(x, y, s, c); }      /* to read over a picture */
 static void centred(int x, int w, int y, const char *s, C c) { text(x + (w - width(s)) / 2, y, s, c); }
 static void big_centred(int x, int w, int y, const char *s, C c) { big(x + (w - wide(s)) / 2, y, s, c); }
 /* Shortens the front of long text, because the end of a file name matters most. */
@@ -143,7 +172,7 @@ static int wrapped(int x, int y, int w, const char *s, C c, int middle)
     return y;
 }
 
-/* ---- the scenery: an arena, a rink from above, and a blue pattern. All drawn here, so nothing comes from the game. ---- */
+/* ---- the scenery: an arena, a rink from above, and a blue pattern. Drawn here, for as long as there's no cartridge to take it from. ---- */
 static uint32_t s_paint[H][W];
 static void dot(int x, int y, uint32_t c) { if (x >= 0 && x < W && y >= 0 && y < H) s_paint[y][x] = c; }
 static void slab(int x, int y, int w, int h, uint32_t c) { for (int v = y; v < y + h; v++) for (int u = x; u < x + w; u++) dot(u, v, c); }
@@ -170,6 +199,10 @@ static void ice(int x, int y, int w, int h, uint32_t c, uint32_t scuff)
     slab(x, y, w, h, c);
     for (int i = 0; i < w * h / 260; i++) { int u = x + roll(w), v = y + roll(h), n = 3 + roll(6); for (int k = 0; k < n; k++) if (u + k < x + w && v - k / 2 >= y) dot(u + k, v - k / 2, scuff); }
 }
+/* Where the scoreboard is: three signs in a row, each with a smaller box under it, and a clock in each gap. */
+enum { BOARD_X = 24, UNIT = 120, SIGN_W = 88, SIGN_Y = 16, SIGN_H = 16, PANEL_Y = 55, PANEL_H = 37 };
+#define SIGN_X(i) (BOARD_X + 4 + (i) * UNIT)
+
 static void paint_arena(void)
 {
     s_dice = 94; slab(0, 0, W, H, 0x101014);
@@ -219,10 +252,126 @@ static void paint_shade(void)
     paint_rink();
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) s_paint[y][x] = (x + y) & 1 ? 0x24406C : (s_paint[y][x] >> 1 & 0x7F7F7F) - 0x081008;
 }
+
+/* ---- the same scenery from the cartridge. Its pictures are 4:3, so each is continued at the sides, the way game/nhl94_screens.c does it while you play. ---- */
+enum { ARENA_W = 256, SETUP_W = 320, PIC_H = 224, ZAM_W = 92, ZAM_H = 44, LETTER_CELLS = 77 };
+static int wrap(int a, int n) { a %= n; return a < 0 ? a + n : a; }
+static int bounce(int a, int n) { a = wrap(a, 2 * n); return a < n ? a : 2 * n - 1 - a; }
+
+/* The intermission's arena. Its scoreboard has two signs with a clock hanging between them. Ours has three: the middle one is
+ * the inner halves of the outer two, so every part of it is the real thing. The cleared places are for our own text. */
+static int s_board_to[W];           /* which column of the original each of ours shows, where the scoreboard hangs */
+static void paint_real_arena(void)
+{
+    enum { CUT = 6 };               /* rows taken out of the scoreboard's big panel, which leaves room for our longer menu */
+    uint8_t *pic = calloc(ARENA_W, PIC_H); uint32_t c[64];
+    if (!pic) return;
+    c_image(ART_ARENA, pic, ARENA_W, PIC_H);
+    for (int i = 0; i < 64; i++) c[i] = c_colour(ART_ARENA, i);
+    for (int x = 0; x < W; x++) s_board_to[x] = x < 4 ? bounce(x - 4, 20) : x < 144 ? x - 4 : x < 192 ? x - 4 : x < 264 ? x - 124 : x < 380 ? x - 124 : 255 - bounce(x - 380, 20);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        int in = x - (W - ARENA_W) / 2, u, v = y, out = in < 0 ? -in : in >= ARENA_W ? in - ARENA_W + 1 : 0;      /* how far outside the original this is */
+        if (y < 64 || (y < 104 - CUT && x >= 28 && x < W - 28)) { u = s_board_to[x]; if (y >= 60) v = y < 64 && (x < 28 || x >= W - 28) ? y : y + CUT; }
+        else if (y < 72) u = 2;
+        else if (y < 144) { u = wrap(in, ARENA_W); if (y < 104) v = y + 32; }
+        else if (!out) u = in;
+        else { u = y < 177 ? 7 + wrap(-out - 7, 41) : 36 + wrap(-out, 64); if (in >= ARENA_W) u = 255 - u; }
+        s_paint[y][x] = c[pic[v * ARENA_W + u]];
+    }
+    slab(BOARD_X + 14, PANEL_Y, W - 2 * (BOARD_X + 14), PANEL_H, 0);       /* "Penalty" */
+    for (int i = 0; i < 2; i++) slab(SIGN_X(i) + 76, 39, 56, 11, 0);        /* the clocks' colons */
+    /* one of the signs by itself, for the other screens: its top, then its bottom edge without the box that hangs there */
+    uint32_t sign[29][96];
+    for (int y = 0; y < 29; y++) for (int x = 0; x < 96; x++) { int u = 20 + (x < 48 ? x : 95 - x); if (y > 20 && u > 40) u = 40; sign[y][x] = c[pic[(y + 11) * ARENA_W + u]]; if (x >= 4 && x < 92 && y >= 5 && y < 21) sign[y][x] = 0; }
+    if (s_plate) SDL_UpdateTexture(s_plate, NULL, sign, sizeof *sign);
+    free(pic);
+}
+
+/* The rink behind the game's setup menu. At the sides, everything runs parallel to the foot of the boards: 5 across for every 12 down. */
+/* A pixel of the big rink, for its crowd and steps. */
+static uint32_t stands(int x, int y)
+{
+    uint32_t map = ART_RINK + c32(ART_RINK + 4);
+    return c_colour(ART_RINK, c_pixel(s_cart + ART_RINK + 10, c16(map + 4 + (uint32_t)(y / 8 * c16(map) + x / 8) * 2), x & 7, y & 7) & 31);
+}
+static uint32_t setup_side(const uint8_t *pic, int d, int y, int right)
+{
+    enum { ICE_SHADOW = 0xAAA, KICK_PLATE = 0x2AC, NOTHING = 0, BOARDS = 0xCCC, EDGE = 0x444, WALL = 0x888, GLASS = 0xC86, GLINT = 0xEA8, RAIL = 0xCCC };
+    enum { GLASS_END = 23, STEPS = 10, BOX_BACK = 56, BOX_END = 76 };
+    int in = (122 - y) * 5 / 12 + d, steps = GLASS_END; uint32_t ice_ = c_colour(ART_SETUP, 0);
+    if (in < 0) return in >= -6 && (d + y) & 1 ? c_rgb(ICE_SHADOW) : ice_;
+    if (in < GLASS_END && y > 60) {
+        int post = (y + in / 2) % 36 == 0;
+        return c_rgb(in < 2 ? KICK_PLATE : in < 3 ? NOTHING : in < 11 ? post ? WALL : BOARDS : in < 12 ? EDGE : in < 21 ? post ? EDGE : (y + in * 2) % 36 < 7 ? GLINT : GLASS : in == 21 ? RAIL : EDGE);
+    }
+    if (y < BOX_END + 3) {          /* the penalty boxes, which are deeper than the original picture shows */
+        if (in < BOX_BACK) {
+            if (y >= BOX_END) return c_rgb(y == BOX_END ? RAIL : EDGE);
+            int x = (y < 24 ? 20 : 8) + wrap(-d, 4);
+            return c_colour(ART_SETUP, pic[y * SETUP_W + (right ? SETUP_W - 1 - x : x)]);
+        }
+        if (in < BOX_BACK + 6) return c_rgb(in == BOX_BACK || in == BOX_BACK + 5 ? EDGE : in == BOX_BACK + 1 ? RAIL : WALL);
+        steps = BOX_BACK + 6;
+    }
+    if (in < steps + STEPS) return stands(43 - (in - steps) % 8, 500 + (y & 31));
+    return stands(d / 24 % 2 ? d % 24 : 23 - d % 24, wrap(y - d / 24 * 56, 144) + 496);
+}
+static void paint_real_rink(void)
+{
+    uint8_t *pic = calloc(SETUP_W, PIC_H); enum { SIDE = (W - SETUP_W) / 2 };
+    if (!pic) return;
+    c_image(ART_SETUP, pic, SETUP_W, PIC_H);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+        s_paint[y][x] = x < SIDE ? setup_side(pic, SIDE - x, y, 0) : x >= W - SIDE ? setup_side(pic, x - W + SIDE + 1, y, 1) : c_colour(ART_SETUP, pic[y * SETUP_W + x - SIDE]);
+    free(pic);
+}
+/* It repeats 10 cells across and 4 down, and every 9 cells down. */
+static void paint_real_pattern(void)
+{
+    static uint8_t pic[PIC_H][SETUP_W];
+    c_image(ART_PATTERN, *pic, SETUP_W, PIC_H);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int u = x + 48, across = u / 80; s_paint[y][x] = c_colour(ART_PATTERN, pic[wrap(y - across * 32, 72)][u % 80]); }
+}
+/* Inside the setup menu's panel, the ice shows through a fine mesh. */
+static void paint_real_shade(void)
+{
+    uint32_t mesh = c_colour(ART_PANEL, 7);        /* darker than the game's, for our smaller text */
+    paint_real_rink();
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) s_paint[y][x] = (x + y) & 1 ? s_paint[y][x] >> 1 & 0x7F7F7F : mesh;
+}
+
+static SDL_Texture *see_through(SDL_Texture **t, int w, int h)
+{
+    if (*t) SDL_DestroyTexture(*t);
+    *t = SDL_CreateTexture(s_draw, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h); SDL_SetTextureBlendMode(*t, SDL_BLENDMODE_BLEND); return *t;
+}
+static void picture(SDL_Texture **t, const uint8_t *pic, int stride, int x, int y, int w, int h, uint32_t palette)
+{
+    uint32_t *to = calloc((size_t)(w * h), 4);
+    if (!to) return;
+    for (int i = 0; i < w * h; i++) { int c = pic[(y + i / w) * stride + x + i % w]; to[i] = c ? 0xFF000000u | c_colour(palette, c) : 0; }
+    SDL_UpdateTexture(see_through(t, w, h), NULL, to, w * 4); free(to);
+}
+/* The frames, the sign letters, and the Zamboni in each of its poses: three for the wheels, and four of its driver. */
+static void make_props(void)
+{
+    static uint8_t pic[ZAM_H * 7][LETTER_CELLS * 8];
+    memset(pic, 0, sizeof pic); c_image(ART_FRAME, *pic, sizeof *pic, 24); picture(&s_frame, *pic, sizeof *pic, 3, 3, 18, 18, ART_ARENA);
+    memset(pic, 0, sizeof pic); c_image(ART_PANEL, *pic, sizeof *pic, 24); picture(&s_panel, *pic, sizeof *pic, 0, 0, 24, 24, ART_PANEL);
+    memset(pic, 0, sizeof pic); c_image(ART_LETTERS, *pic, sizeof *pic, 16);
+    for (int y = 0; y < 16; y++) for (int x = 0; x < (int)sizeof *pic; x++) if (pic[y][x] == 24) pic[y][x] = 19;      /* their blue shadow, in gray for any sign */
+    picture(&s_letters, *pic, sizeof *pic, 0, 0, sizeof *pic, 16, ART_ARENA);
+    memset(pic, 0, sizeof pic);
+    for (int i = 0; i < 7; i++) { if (i < 3) c_sprite(ART_ZAMBONI, 1, pic[i * ZAM_H], sizeof *pic, ZAM_H, 54, 24); c_sprite(ART_ZAMBONI, i + 2, pic[i * ZAM_H], sizeof *pic, ZAM_H, 54, 24); }
+    picture(&s_zamboni, *pic, sizeof *pic, 0, 0, ZAM_W, ZAM_H * 7, ART_ZAMBONI);
+}
+
 enum { ARENA, RINK, PATTERN, SHADE, SCENES };
 static void make_scenes(void)
 {
-    void (*const paint[SCENES])(void) = { paint_arena, paint_rink, paint_blue, paint_shade };
+    static void (*const PAINT[2][SCENES])(void) = { { paint_arena, paint_rink, paint_blue, paint_shade }, { paint_real_arena, paint_real_rink, paint_real_pattern, paint_real_shade } };
+    void (*const *paint)(void) = PAINT[s_cart != NULL];
+    if (s_cart) { if (s_plate) SDL_DestroyTexture(s_plate); s_plate = SDL_CreateTexture(s_draw, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STATIC, 96, 29); make_props(); }
     for (int i = 0; i < SCENES; i++) {
         paint[i]();
         if (s_scene[i]) SDL_DestroyTexture(s_scene[i]);
@@ -234,11 +383,16 @@ static void make_scenes(void)
 }
 static void scene(int which) { SDL_RenderCopy(s_draw, s_scene[which], NULL, NULL); }
 
-/* An ice resurfacer. x is its front, driving right. */
+/* An ice resurfacer: the cartridge's Zamboni, or ours. x is its front, driving right. The driver waves on the way past the middle, as he does when the home team leads. */
 static void resurfacer(int x, int y)
 {
     const C blue = { 40, 84, 200, 255 }, deep = { 24, 48, 128, 255 };
     int spin = x / 3 & 1;
+    if (s_cart) {
+        static const uint8_t DRIVER[13] = { 0, 1, 2, 3, 2, 3, 2, 3, 2, 3, 2, 1, 0 }; int t = (x - 130) / 8, pose[2] = { x / 2 % 3, 3 + DRIVER[t < 0 ? 0 : t > 12 ? 12 : t] };
+        for (int i = 0; i < 2; i++) SDL_RenderCopy(s_draw, s_zamboni, &(SDL_Rect){ 0, (x < 0 && !i ? 0 : pose[i]) * ZAM_H, ZAM_W, ZAM_H }, &(SDL_Rect){ x - 89, y - 20, ZAM_W, ZAM_H });
+        return;
+    }
     box(x - 44, y + 17, 48, 1, (C){ 104, 180, 200, 255 });
     box(x - 30, y + 3, 28, 10, WHITE); box(x - 30, y + 3, 28, 1, SOFT); box(x - 28, y + 6, 24, 3, blue); box(x - 2, y + 5, 2, 8, SOFT);   /* the snow tank */
     box(x - 42, y + 9, 40, 6, blue); box(x - 42, y + 14, 40, 1, deep); box(x - 46, y + 12, 6, 5, DARK); box(x - 46, y + 16, 7, 1, BLACK);
@@ -339,7 +493,7 @@ static uint32_t crc_file(const char *path)
 static int ends(const char *s, const char *end) { size_t a = strlen(s), b = strlen(end); return a >= b && !strcasecmp(s + a - b, end); }
 static int rom_like(const char *s) { return ends(s, ".bin") || ends(s, ".md") || ends(s, ".gen") || ends(s, ".smd") || ends(s, ".zip") || ends(s, ".7z"); }
 
-enum { DIR_UP, DIR_IN, ROM_GOOD, ROM_HOCKEY, ROM_ZIP, ROM_OTHER };
+enum { DIR_UP, DIR_IN, ROM_GOOD, ROM_HOCKEY, ROM_ZIP, ROM_OTHER, ROM_OURS };
 typedef struct { char path[PATH], label[256]; int kind, game; } File;
 #define FILES 400
 static File s_files[FILES]; static int s_files_n, s_scroll, s_browsing;
@@ -357,7 +511,8 @@ static void add_file(const char *path, const char *label, int only_good)
         else if (!memcmp(head + 0x100, "SEGA", 4)) {
             char title[49] = {0};
             for (int i = 0; i < 48; i++) title[i] = (char)toupper((unsigned char)head[0x150 + i]);
-            if (strstr(title, "NHL") || strstr(title, "HOCKEY")) f.kind = ROM_HOCKEY;
+            if (strstr(title, "PWHL HOCKEY '94")) f.kind = ROM_OURS;
+            else if (strstr(title, "NHL") || strstr(title, "HOCKEY")) f.kind = ROM_HOCKEY;
         }
         if (only_good && f.kind != ROM_HOCKEY) return;
     }
@@ -366,7 +521,7 @@ static void add_file(const char *path, const char *label, int only_good)
 }
 static int by_kind(const void *a, const void *b)
 {
-    static const int rank[] = { 0, 3, 1, 2, 4, 5 };
+    static const int rank[] = { 0, 3, 1, 2, 4, 5, 6 };
     const File *x = a, *y = b;
     return rank[x->kind] != rank[y->kind] ? rank[x->kind] - rank[y->kind] : strcasecmp(x->label, y->label);
 }
@@ -421,7 +576,8 @@ static void check_games(void)
 {
     for (int g = 0; g < GAMES_N; g++) {
         char path[PATH + 64], cmd[PATH * 2];
-        snprintf(path, sizeof path, "%s/data/%s/rom.bin", s_home, GAMES[g].id);
+        snprintf(path, sizeof path, "%s/data/%s/rom.bin", s_home, GAMES[ROM_OF(g)].id);
+        if (g == PWHL && !READY_MADE) { s_state[g] = NO_ROM; continue; }       /* converted code can't be given other teams */
         if (access(path, R_OK)) { s_state[g] = NO_ROM; continue; }
         if (READY_MADE) { s_state[g] = READY; continue; }
         snprintf(path, sizeof path, "%s/data/%s/NHL94", s_home, GAMES[g].id);
@@ -429,6 +585,9 @@ static void check_games(void)
         snprintf(cmd, sizeof cmd, "./build_linux.sh --check %s", GAMES[g].id);
         s_state[g] = system(cmd) == 0 ? READY : OUTDATED;
     }
+    if (s_cart) return;
+    for (int g = 0; g < PWHL && !s_cart; g++) { char path[PATH + 64]; snprintf(path, sizeof path, "%s/data/%s/rom.bin", s_home, GAMES[g].id); cart_open(path); }
+    if (s_cart) { make_font(); make_scenes(); }       /* from now on, everything looks like the real thing */
 }
 
 /* ---- settings, shared by both games ---- */
@@ -529,7 +688,7 @@ static void add_rom(int g, const char *rom)
     if (in) fclose(in);
     if (fine && crc_file(to) == GAMES[g].crc) { snprintf(buf, sizeof buf, "%s/rom.bin", dir); fine = !rename(to, buf); } else { fine = 0; unlink(to); }
     snprintf(t, sizeof t, fine ? "%s is ready to play." : "%s couldn't be copied. Is the storage full?", GAMES[g].name);
-    note(t, fine ? GREEN : RED); check_games();
+    note(t, fine ? GREEN : RED); check_games(); if (fine) first_pictures();
 }
 
 static void start_build(int g, const char *rom, int then_play)
@@ -586,9 +745,74 @@ static void tend_build(void)
 static void stop_build(void) { if (s_job) { kill(-s_job, SIGTERM); waitpid(s_job, NULL, 0); s_job = 0; close(s_job_out); if (s_job_log) fclose(s_job_log); s_job_log = NULL; note("Stopped. It picks up where it left off next time.", GOLD); check_games(); } }
 
 static int s_dir_x, s_dir_y;
+/* ---- the PWHL's logos and photos, which come by themselves the first time ---- */
+static pid_t s_pictures; static int s_pictures_out = -1;
+static void stop_pictures(void) { if (PHONE) java("stopPictures", ""); else if (s_pictures) kill(-s_pictures, SIGTERM); }
+static int s_logos_coming; static Uint32 s_play_at;      /* PWHL starts when its logos are in, or at this time without them */
+static int logos_in(void)           /* whether all the teams' logos are here */
+{
+    static const char *const TEAMS[] = { "BOS", "DET", "HAM", "MIN", "MTL", "NY", "OTT", "SJ", "SEA", "TOR", "VAN", "VGS" }; char path[PATH + 64];
+    for (int i = 0; i < LEN(TEAMS); i++) {
+        int n = snprintf(path, sizeof path, "%s/data/pwhl/roster/logos/%s.png", s_home, TEAMS[i]);
+        if (access(path, F_OK)) { strcpy(path + n - 3, "jpg"); if (access(path, F_OK)) return 0; }
+    }
+    return 1;
+}
+static void get_pictures(int asked)
+{
+    if (s_getting >= 0) return;
+    s_logos_coming = !logos_in();
+    if (PHONE) { s_getting = s_to_get = 0; java("getPictures", asked ? "asked" : ""); return; }
+    char self[PATH], dir[PATH + 32]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 16); int fd[2]; if (n <= 0 || pipe(fd)) return;
+    self[n] = 0; strcpy(strrchr(self, '/'), "/pictures");
+    snprintf(dir, sizeof dir, "%s/data/pwhl", s_home); mkdir(dir, 0755); strcat(dir, "/roster");
+    s_pictures = fork();
+    if (!s_pictures) {
+#ifdef __linux__
+        prctl(PR_SET_PDEATHSIG, SIGTERM);       /* it ends with the launcher, whatever way that ends */
+#endif
+        setpgid(0, 0); dup2(fd[1], 1); close(fd[0]); close(fd[1]); execl(self, self, dir, asked ? "asked" : "", (char *)NULL); _exit(127); }
+    close(fd[1]); if (s_pictures < 0) { s_pictures = 0; close(fd[0]); return; }
+    fcntl(fd[0], F_SETFL, O_NONBLOCK); fcntl(fd[0], F_SETFD, FD_CLOEXEC); s_pictures_out = fd[0]; s_getting = s_to_get = 0;
+}
+static void first_pictures(void)
+{
+    char done[PATH + 48]; snprintf(done, sizeof done, "%s/data/pwhl/roster/pictures.done", s_home);
+    if (s_state[PWHL] == READY && (access(done, F_OK) || !logos_in())) get_pictures(0);
+}
+static void pictures_news(const char *name)         /* from Pictures.java or pictures.cpp */
+{
+    int a = 0, b = 0; char t[120];
+    if (strstr(name, "logos-tried")) { s_logos_coming = 0; return; }       /* they come before the photos */
+    if (sscanf(name, "/pictures-%d-of-%d.getting", &a, &b) == 2) { if (a > s_getting || !a) s_getting = a; s_to_get = b; return; }
+    s_getting = -1; s_logos_coming = 0;
+    if (strstr(name, "only-logos")) { if (logos_in()) note("The PWHL logos are in.", GREEN); }
+    else if (strstr(name, "stopped")) note("Stopped. What came is kept.", GOLD);
+    else if (strstr(name, "waiting")) note("The PWHL photos will come on Wi-Fi. To get them now, open ROM Files.", GOLD);
+    else if (strstr(name, "no-curl")) note("To get the PWHL logos and photos, install curl.", GOLD);
+    else if (sscanf(name, "/pictures-%d-missing-%d.got", &a, &b) != 2 || !a) note("The PWHL logos and photos didn't come. Are you online? They'll be tried again next time.", GOLD);
+    else if (!logos_in()) note("The PWHL photos are in, but not every logo. They'll be tried again next time.", GOLD);
+    else { if (b) snprintf(t, sizeof t, "The PWHL logos and photos are in. %d players don't have a photo.", b); else snprintf(t, sizeof t, "The PWHL logos and photos are in."); note(t, GREEN); }
+}
+static void tend_pictures(void)
+{
+    static char line[200]; static int n; char c; ssize_t got;
+    if (!s_pictures) return;
+    while ((got = read(s_pictures_out, &c, 1)) == 1) { if (c != '\n') { if (n < (int)sizeof line - 1) line[n++] = c; continue; } line[n] = 0; n = 0; pictures_news(line); }
+    if (got < 0) return;            /* nothing new yet */
+    close(s_pictures_out); waitpid(s_pictures, NULL, 0); s_pictures = 0; n = 0;
+    if (s_getting >= 0) pictures_news("/pictures-stopped.got");
+}
+
 static void play(int g)
 {
     if (s_state[g] != READY) { start_build(g, NULL, 1); return; }
+    if (g == PWHL && !s_play_at && !logos_in()) {       /* the game reads its logos as it starts, so they have to be here first. It only takes a few seconds. */
+        get_pictures(0);
+        if (s_logos_coming) { s_play_at = SDL_GetTicks() + 20000; note("Getting the team logos. The game starts when they're in.", CYAN); return; }
+    }
+    s_play_at = 0;
+    char own[PATH + 32]; snprintf(own, sizeof own, "%s/data/%s", s_home, GAMES[g].id); mkdir(own, 0755);
     if (PHONE) { java("play", GAMES[g].id); return; }
     pid_t p = fork();
     if (!p) {
@@ -597,7 +821,8 @@ static void play(int g)
         int log = open("game.log", O_WRONLY | O_CREAT | O_TRUNC, 0644); dup2(log, 1); dup2(log, 2);
         setenv("NHL94_LAUNCHER", "1", 1);      /* its menu says "Quit to launcher" */
         if (s_player) {
-            char rom[PATH + 48]; snprintf(rom, sizeof rom, "%s/rom.bin", dir);
+            char rom[PATH + 48]; snprintf(rom, sizeof rom, "%s/data/%s/rom.bin", s_home, GAMES[ROM_OF(g)].id);
+            if (g == PWHL) setenv("NHL94_LEAGUE", "pwhl", 1); else unsetenv("NHL94_LEAGUE");
             setenv("GENESIS_USER_DIR", dir, 1); execl(s_player, s_player, rom, "--no-launcher", (char *)NULL); _exit(127);
         }
         execl("./NHL94", "./NHL94", "rom.bin", "--no-launcher", (char *)NULL); _exit(127);
@@ -614,6 +839,39 @@ static void play(int g)
     } else note("", WHITE);
 }
 
+/* ---- the PWHL as a ROM file, for handhelds and anything else with a Genesis emulator ---- */
+#define PWHL_ROM "PWHL 94.bin"
+static int s_save_waits, s_saved_logos, s_saved_photos;     /* waits: for the pictures, which go into the file */
+static int can_save(void) { return READY_MADE && s_state[PWHL] == READY; }
+static void say_saved(void)
+{
+    char t[200];
+    if (!s_saved_logos && !s_saved_photos) snprintf(t, sizeof t, "Saved, without logos or photos. Get them here, then save it again.");
+    else snprintf(t, sizeof t, PHONE ? "Saved, with %d logos and %d photos. Copy it to your handheld's Genesis folder." : "Saved as " PWHL_ROM " in NHL94-files, with %d logos and %d photos.", s_saved_logos, s_saved_photos);
+    note(t, s_saved_logos == 12 && s_saved_photos ? GREEN : GOLD);
+}
+static void make_rom(void)
+{
+    char rom[PATH + 64], dir[PATH + 32], to[PATH + 64];
+    snprintf(rom, sizeof rom, "%s/data/%s/rom.bin", s_home, GAMES[ROM_OF(PWHL)].id);
+    snprintf(dir, sizeof dir, "%s/data/pwhl", s_home); mkdir(dir, 0755);
+    snprintf(to, sizeof to, PHONE ? "%s/data/pwhl/save.bin" : "%s/" PWHL_ROM, s_home);      /* LauncherActivity.java moves it to where the player wants it */
+    s_save_waits = 0;
+    /* save_test.txt is for android/try_it.sh, which has no real ROM: it puts a file there itself, to try the rest. */
+    int result = PHONE && !access("save_test.txt", F_OK) ? PWHL_SAVED : nhl94_pwhl_save(rom, dir, to, &s_saved_logos, &s_saved_photos);
+    if (result == PWHL_NOT_CARTRIDGE) note("It couldn't be made. Add your NHL '94 ROM again, then try once more.", RED);
+    else if (result == PWHL_NOT_WRITTEN) note("It couldn't be saved. Is the storage full?", RED);
+    else if (PHONE) java("saveRom", PWHL_ROM);
+    else say_saved();
+}
+static void save_rom(void)
+{
+    if (!can_save()) { note("Add your NHL '94 ROM first. The PWHL one is made from it.", GOLD); return; }
+    if (!s_save_waits && s_getting < 0 && !logos_in()) get_pictures(0);
+    if (!s_save_waits && s_getting >= 0) { s_save_waits = 1; note("The pictures go in the ROM, so it's saved when they're here. Choose it again to save it now.", CYAN); return; }
+    make_rom();
+}
+
 /* ---- pages: a main menu on the scoreboard, and three screens behind it, all laid out like the game's own ---- */
 enum { HOME, ROMS, SETTINGS, HELP };
 enum { ID_BACK = 1, ID_PREV, ID_NEXT, ID_ROW = 1000 };
@@ -621,11 +879,11 @@ enum { TO_ROMS = GAMES_N, TO_SETTINGS, TO_HELP, TO_QUIT };          /* the main 
 #define FIRST_SET (PHONE ? 2 : 0)       /* fullscreen and window size mean nothing on a phone */
 #define SET_ROWS (SETTINGS_N - FIRST_SET + !PHONE)                  /* with the applications menu at the end */
 #define HELP_PAGES 3
-static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026" };
+static const char *const SHORT[GAMES_N] = { "NHL '94", "NHL 2026", "PWHL" };
 static int s_page, s_sel, s_help;
 
-static int lead(void) { return s_browsing ? 1 : 2; }                /* commands above the files */
-static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 1 : lead() + s_files_n) : 1; }
+static int lead(void) { return s_browsing ? 1 : 2 + can_save(); }                /* commands above the files */
+static int rows(void) { return s_page == HOME ? TO_QUIT + !PHONE : s_page == SETTINGS ? SET_ROWS : s_page == ROMS ? (PHONE ? 3 : lead() + s_files_n) : 1; }
 static int shown(void) { return s_page == SETTINGS && PHONE ? 9 : 8; }
 static void choose(int row)
 {
@@ -638,67 +896,117 @@ static void go(int page)
     s_page = page; s_scroll = s_help = 0; choose(page == HOME ? home_sel : page == ROMS && !PHONE && s_files_n ? lead() : 0);
 }
 
-static void sign(int x, int y, int w, const char *s, C back, C ink) { metal(x, y, w, 13); box(x, y, w, 13, back); big_centred(x, w, y + 3, s, ink); }
+/* The tall letters of the scoreboard's signs: capitals and digits, all 16 wide but I and 1. Without the cartridge, the menu's letters. */
+static void tall(int x, int w, int y, const char *s, int lit)
+{
+    for (int pass = 0, at = 0; pass < 2; pass++) {
+        if (pass) at = x + (w - at) / 2;
+        for (const char *p = s; *p; p++) {
+            int i = *p >= 'A' && *p <= 'Z' ? (*p - 'A') * 2 - (*p > 'I') : *p >= '0' && *p <= '9' ? 51 + (*p - '0') * 2 - (*p > '1') : -1, n = *p == ' ' || *p == 'I' || *p == '1' ? 8 : 16;
+            if (pass && i >= 0) { SDL_SetTextureColorMod(s_letters, lit ? 255 : 130, lit ? 255 : 130, lit ? 255 : 130); SDL_RenderCopy(s_draw, s_letters, &(SDL_Rect){ i * 8, 0, n, 16 }, &(SDL_Rect){ at, y, n, 16 }); }
+            at += n;
+        }
+    }
+}
+/* One of the scoreboard's signs on its own, hanging from the top of another screen. */
+static void plate(int x, const char *s, C top, C bottom)
+{
+    if (s_cart) SDL_RenderCopy(s_draw, s_plate, NULL, &(SDL_Rect){ x - 4, 0, 96, 29 }); else metal(x, 5, SIGN_W, SIGN_H);
+    box(x, 5, SIGN_W, 8, top); box(x, 13, SIGN_W, 8, bottom); if (wide(s) < 84) big_centred(x, SIGN_W, 9, s, WHITE); else { centred(x + 1, SIGN_W, 10, s, BLACK); centred(x, SIGN_W, 9, s, WHITE); }
+}
 static void arrow(int x, int y, int up) { for (int k = 0; k < 4; k++) box(x + (up ? 3 - k : k), y + k, (up ? k : 3 - k) * 2 + 1, 1, WHITE); }
 
-/* The scoreboard hangs from the roof. lit is the game being talked about, or -1 for both. */
+/* The scoreboard hangs from the roof, with a sign for each game. lit is the game being talked about, or -1 for all of them. */
+static const C TEAM[GAMES_N][2] = { { { 219, 36, 36, 255 }, { 146, 0, 0, 255 } }, { { 36, 73, 219, 255 }, { 0, 36, 146, 255 } }, { { 128, 64, 200, 255 }, { 84, 30, 146, 255 } } };
 static void scoreboard(int lit, const char *clock)
 {
-    static const C SIDE[2] = { { 176, 32, 40, 255 }, { 32, 56, 176, 255 } };
-    for (int i = 0; i < 2; i++) { box(98 + i * 184, 0, 1, 9, GRAY); box(102 + i * 184, 0, 1, 9, DARK); }
-    metal(78, 14, 228, 74); box(78, 14, 228, 74, GRAY); box(78, 14, 228, 1, PALE);
-    for (int g = 0; g < 2; g++) {
-        static const char *const STATE[] = { "NO ROM", "BUILD", "UPDATE", "READY" }; const C light[] = { DIM, GOLD, GOLD, GREEN };
-        int x = g ? 208 : 84, on = lit < 0 || lit == g;
-        sign(x, 16, 92, SHORT[g], on ? SIDE[g] : COAL, on ? WHITE : GRAY);
-        box(x + 25, 33, 42, 11, BLACK); centred(x + 25, 42, 35, STATE[s_state[g]], light[s_state[g]]);
+    static const char *const STATE[] = { "NO ROM", "BUILD", "UPDATE", "READY" }, *const TALL[GAMES_N] = { "NHL 94", "NHL 26", "PWHL" }; const C light[] = { DIM, GOLD, GOLD, GREEN };
+    char t[4][16]; time_t now = time(NULL); const struct tm *at = localtime(&now);
+    strftime(t[0], sizeof t[0], "%p", at); snprintf(t[1], sizeof t[1], "%s", clock); strftime(t[2], sizeof t[2], "%b", at); strftime(t[3], sizeof t[3], "%a", at); snprintf(t[3] + strlen(t[3]), 4, " %d", at->tm_mday);
+    for (int i = 2; i < 4; i++) for (char *k = t[i]; *k; k++) if (*k >= 'a' && *k <= 'z') *k -= 32;
+    if (!s_cart) {
+        for (int i = 0; i < 2; i++) { box(70 + i * 241, 0, 1, 9, GRAY); box(74 + i * 241, 0, 1, 9, DARK); }
+        metal(BOARD_X + 4, 12, W - 2 * (BOARD_X + 4), 82); box(BOARD_X + 4, 12, W - 2 * (BOARD_X + 4), 82, GRAY);
     }
-    metal(170, 30, 44, 12); big_centred(170, 44, 32, clock, GOLD);
-    metal(84, 48, 216, 40);
+    for (int g = 0; g < GAMES_N; g++) {
+        int x = SIGN_X(g), on = lit < 0 || lit == g, state = s_state[g];
+        if (!s_cart) { metal(x, SIGN_Y, SIGN_W, SIGN_H); metal(x + 22, 35, 44, 13); }
+        box(x, SIGN_Y, SIGN_W, 8, on ? TEAM[g][0] : (C){ 73, 73, 73, 255 }); box(x, SIGN_Y + 8, SIGN_W, 8, on ? TEAM[g][1] : COAL);
+        if (s_cart) tall(x, SIGN_W, SIGN_Y + 1, TALL[g], on); else big_centred(x, SIGN_W, SIGN_Y + 5, SHORT[g], on ? WHITE : GRAY);
+        centred(x + 22, 44, 38, STATE[state], light[state]);
+    }
+    if (!s_cart) metal(BOARD_X + 14, PANEL_Y + 3, W - 2 * (BOARD_X + 14), PANEL_H - 2);
+    for (int i = 0; i < 2; i++) {
+        int x = SIGN_X(i) + 76;
+        if (!s_cart) metal(x, 39, 56, 11);
+        else centred(x + 19, 18, 17, t[i * 2], SOFT);
+        big_centred(x, 56, 41, t[i * 2 + 1], GOLD);
+    }
 }
 
-/* A message in the middle of the scoreboard, whether it takes one line or four. */
-static void announce(const char *s, C c)
+/* Lines on the scoreboard's panel, in the big letters if it fits in three lines of those. */
+static void panel(const char *const *say, const C *c, int n)
 {
-    int lines = 1, most = 204 / 6, n = 0;
-    for (const char *w = s; *w; ) { int k = (int)strcspn(w, " "); if (n && n + 1 + k > most) { lines++; n = k; } else n += (n > 0) + k; w += k; while (*w == ' ') w++; }
-    wrapped(90, 48 + (41 - lines * 10) / 2, 204, s, c, 1);
+    char line[6][64]; C ink[6]; int lines = 0;
+    for (int small = 0; small < 2; small++) {
+        int most = small ? 50 : 37; lines = 0;
+        for (int i = 0; i < n; i++) for (const char *s = say[i]; *s && lines < 6; lines++) {
+            int take = (int)strlen(s);
+            if (take > most) { take = most; while (take > 0 && s[take] != ' ') take--; if (!take) take = most; }
+            snprintf(line[lines], sizeof *line, "%.*s", take, s); ink[lines] = c[i]; s += take; while (*s == ' ') s++;
+        }
+        if (lines > 3 && !small) continue;
+        if (lines > 3) lines = 3;
+        for (int i = 0, y = PANEL_Y + (PANEL_H + 3 - lines * 11) / 2 + 1; i < lines; i++, y += 11) { if (small) centred(0, W, y, line[i], ink[i]); else big_centred(0, W, y, line[i], ink[i]); }
+        return;
+    }
 }
+static void announce(const char *s, C c) { panel(&s, &c, 1); }
 
+enum { MENU_Y = 100 };
 static void draw_home(void)
 {
     static const char *const DO[] = { "Add", "Build", "Update", "Play" };
     char t[96], clock[8]; time_t now = time(NULL); strftime(clock, sizeof clock, "%I:%M", localtime(&now)); int n = rows(), high = 66 / n, g = s_sel < GAMES_N && !s_touch ? s_sel : -1;
     const char *hour = clock[0] == '0' ? clock + 1 : clock;
     scene(ARENA);
-    { int along = (int)(SDL_GetTicks() / 30 % 1500); if (along < W + 60) resurfacer(along, 180); }
+    { int along = (int)(SDL_GetTicks() / 30 % 1500); if (along < W + 92) resurfacer(along, 177); }
     scoreboard(g, hour);
     if (s_note[0]) announce(s_note, s_note_colour);
+    else if (s_getting >= 0 && (g < 0 || g == PWHL)) { snprintf(t, sizeof t, "Getting the PWHL logos and photos: %d of %d. You can play meanwhile.", s_getting, s_to_get); announce(t, CYAN); }
     else if (g >= 0) {
-        static const char *const NEED[] = { "Add your own ROM file to play it.", "Your ROM is here. Building it takes about 2 minutes.", "An update is ready to build.", NULL };
-        centred(84, 216, 52, GAMES[g].detail, WHITE); centred(84, 216, 62, GAMES[g].more, SOFT);
-        if (NEED[s_state[g]]) wrapped(90, 72, 204, NEED[s_state[g]], GOLD, 1);
-        else if (PHONE) wrapped(90, 74, 204, "Select opens settings while you play", CYAN, 1);
-        else { snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key"); centred(84, 216, 76, t, CYAN); }
+        static const char *const NEED[] = { "Add your own ROM file to play it.", "Building it takes about 2 minutes.", "An update is ready to build.", NULL };
+        const char *say[3] = { GAMES[g].detail, GAMES[g].more, t }; const C ink[3] = { WHITE, SOFT, s_state[g] == READY ? CYAN : GOLD };
+        if (g == PWHL && !s_state[g]) say[2] = READY_MADE ? "Add your NHL '94 ROM to play it." : "Only in the AppImage and Android app.";
+        else if (NEED[s_state[g]]) say[2] = NEED[s_state[g]];
+        else if (PHONE) say[2] = "Select opens settings as you play";
+        else snprintf(t, sizeof t, "%s opens settings as you play", s_pad_on ? s_style == NINTENDO ? "The - button" : "Select" : "The ` key");
+        panel(say, ink, 3);
     } else {
         static const char *const ABOUT[] = { "Add a game from your own ROM file.", "Widescreen, animation, sound and more. Changes nothing about how the game plays.", "Buttons, saving, and good things to know.", "See you next period." };
         announce(s_touch ? "Tap a game to play. While you play, MENU in the corner opens settings, and quits." : ABOUT[s_sel - GAMES_N], WHITE);
     }
-    metal(104, 97, 176, n * high); box(104, 97, 176, n * high, COAL);
+    metal(104, MENU_Y, 176, n * high); box(104, MENU_Y, 176, n * high, COAL);
     for (int i = 0; i < n; i++) {
-        int y = 97 + i * high, on = i == s_sel && !s_touch;
+        int y = MENU_Y + i * high, on = i == s_sel && !s_touch;
         if (i < GAMES_N) snprintf(t, sizeof t, "%s %s", DO[s_state[i]], SHORT[i]); else snprintf(t, sizeof t, "%s", (const char *[]){ "ROM Files", "Settings", "How to Play", "Quit" }[i - GAMES_N]);
         if (on) box(108, y, 168, high, BLACK);
         letters(s_font, 8, 104 + (176 - wide(t)) / 2, y + (high - 7) / 2, t, on || s_touch ? WHITE : GRAY); spot(104, y, 176, high, ID_ROW + i);
     }
 }
 
+/* Over every screen but the first: the way back, and where you are. */
+static void signs(const char *title, const C *c)
+{
+    if (s_pad_on) plate(88, "NHL '94", TEAM[0][0], TEAM[0][1]); else { plate(88, "Back", (C){ 73, 73, 73, 255 }, COAL); spot(80, 0, 104, 29, ID_BACK); }
+    plate(208, title, c[0], c[1]);
+}
 /* The setup screen's frame: a title, a panel over the ice with rows in it, and a line of help underneath. */
 static void setup(const char *title)
 {
-    scene(RINK); sign(132, 8, 120, title, (C){ 32, 56, 176, 255 }, WHITE);
-    if (!s_pad_on) { sign(44, 8, 40, "Back", COAL, WHITE); spot(36, 0, 58, 28, ID_BACK); }
-    metal(40, 33, 304, 122); SDL_RenderCopy(s_draw, s_scene[SHADE], &(SDL_Rect){ 40, 33, 304, 122 }, &(SDL_Rect){ 40, 33, 304, 122 });
+    scene(RINK); signs(title, TEAM[1]);
+    if (s_cart) framed(s_panel, 6, 24, 34, 27, 316, 134); else metal(40, 33, 304, 122);
+    SDL_RenderCopy(s_draw, s_scene[SHADE], &(SDL_Rect){ 40, 33, 304, 122 }, &(SDL_Rect){ 40, 33, 304, 122 });
 }
 static void help_line(const char *s, C c)
 {
@@ -716,7 +1024,7 @@ static void draw_settings(void)
         big(54, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].label : "Applications menu", WHITE);
         if (on) cursor(204, y, 136, high);
         big(220, y + (high - 7) / 2, i < SETTINGS_N ? s_set[i].names[s_set[i].value] : "Add to it", on ? GOLD : WHITE);
-        if (i < SETTINGS_N && (on || s_touch)) { text(210, y + (high - 7) / 2, "<", WHITE); text(330, y + (high - 7) / 2, ">", WHITE); }
+        if (i < SETTINGS_N && (on || s_touch)) { shaded(210, y + (high - 7) / 2, "<", WHITE); shaded(330, y + (high - 7) / 2, ">", WHITE); }
         spot(40, y, 304, high, ID_ROW + row);
     }
     more_arrows(high);
@@ -727,29 +1035,38 @@ static void draw_roms(void)
 {
     setup("ROM Files");
     if (PHONE) {
-        int y = wrapped(56, 42, 272, "Choose the .bin or .md file on this device. A .zip with the ROM inside works too. The app keeps its own copy, so you can move or delete the file afterwards.", WHITE, 0) + 5;
-        for (int g = 0; g < GAMES_N; g++) { big(56, y, GAMES[g].name, WHITE); text(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
-        metal(100, 122, 184, 24); box(100, 122, 184, 24, COAL); big_centred(100, 184, 130, "Choose a File", WHITE); if (!s_touch) cursor(100, 122, 184, 24);
-        spot(92, 114, 200, 40, ID_ROW); help_line("The app comes without any games in it.", WHITE); return;
+        int y = wrapped(56, 42, 272, "Pick a .bin, .md or .zip. The app copies it.", WHITE, 0) + 5;
+        for (int g = 0; g < PWHL; g++) { big(56, y, GAMES[g].name, WHITE); shaded(326 - width(s_state[g] ? "Added" : "Not added"), y, s_state[g] ? "Added" : "Not added", s_state[g] ? GREEN : SOFT); y += 13; }
+        for (int i = 0; i < 3; i++) {
+            char t[60] = "Choose a File"; int at = 89 + i * 22;
+            if (i == 2) strcpy(t, s_save_waits ? "Save It Now" : "Save PWHL ROM");
+            if (i == 1) { if (s_getting < 0) strcpy(t, "Get PWHL Photos"); else snprintf(t, sizeof t, "Stop: %d of %d", s_getting, s_to_get); }
+            metal(100, at, 184, 14); box(100, at, 184, 14, COAL);
+            if (i == 1 && s_getting >= 0 && s_to_get) box(100, at, 184 * s_getting / s_to_get, 14, (C){ 78, 36, 140, 255 });
+            big_centred(100, 184, at + 3, t, i == 2 && !can_save() ? GRAY : WHITE); if (!s_touch && s_sel == i) cursor(100, at, 184, 14);
+            spot(92, at - 4, 200, 22, ID_ROW + i);
+        }
+        help_line(!s_touch && s_sel == 2 ? "A ROM file of the PWHL game, for handhelds and other Genesis emulators." : s_getting >= 0 ? "Getting photos and logos from the league's website. You can play meanwhile." : s_sel == 1 && !s_touch ? "Gets the players' photos and team logos from the league's website." : "The app comes without any games or photos in it.", WHITE); return;
     }
     for (int r = 0; r < shown() && r + s_scroll < rows(); r++) {
-        static const char *const TAG[] = { "", "", "Works", "Not yet", "Zip", "No" }; const C tag[] = { WHITE, WHITE, GREEN, GOLD, GOLD, SOFT };
+        static const char *const TAG[] = { "", "", "Works", "Not yet", "Zip", "No", "Emulators" }; const C tag[] = { WHITE, WHITE, GREEN, GOLD, GOLD, SOFT, SOFT };
         int row = r + s_scroll, y = 34 + r * 15, i = row - lead(), on = row == s_sel;
-        if (i < 0) big(54, y + 4, s_browsing ? "Stop browsing" : row ? "Browse folders" : "Search this computer", CYAN);
+        if (i < 0) big(54, y + 4, s_browsing ? "Stop browsing" : row == 2 ? s_save_waits ? "Save PWHL ROM now" : "Save PWHL ROM" : row ? "Browse folders" : "Search this computer", s_cart ? WHITE : CYAN);
         else {
             const File *f = &s_files[i];
             big(54, y + 4, fitted(f->label, f->kind <= DIR_IN ? 34 : (268 - width(TAG[f->kind])) / 8), f->kind == ROM_GOOD || f->kind <= DIR_IN ? WHITE : SOFT);
-            letters(s_small, 6, 335 - width(TAG[f->kind]), y + 5, TAG[f->kind], BLACK); text(334 - width(TAG[f->kind]), y + 4, TAG[f->kind], tag[f->kind]);
+            shaded(334 - width(TAG[f->kind]), y + 4, TAG[f->kind], tag[f->kind]);
         }
         if (on) cursor(48, y, 292, 15);
         spot(40, y, 304, 15, ID_ROW + row);
     }
     more_arrows(15);
     int i = s_sel - lead(); char t[160]; C c = WHITE;
-    if (i < 0) snprintf(t, sizeof t, "%s", s_browsing ? "Goes back to the ROMs that were found." : s_sel ? "Look for the file yourself. You can also drop it on this window." : !s_files_n ? "No hockey ROMs in Downloads, Documents, Desktop or Games. Try browsing for yours." : "Looks in Downloads, Documents, Desktop and Games.");
+    if (i < 0) snprintf(t, sizeof t, "%s", s_browsing ? "Goes back to the ROMs that were found." : s_sel == 2 ? "A ROM file of the PWHL game, for handhelds and other Genesis emulators." : s_sel ? "Look for the file yourself. You can also drop it on this window." : !s_files_n ? "No hockey ROMs in Downloads, Documents, Desktop or Games. Try browsing for yours." : "Looks in Downloads, Documents, Desktop and Games.");
     else if (s_files[i].kind == ROM_GOOD) { snprintf(t, sizeof t, "This is %s. It works.", GAMES[s_files[i].game].name); c = GREEN; }
     else if (s_files[i].kind == ROM_HOCKEY) snprintf(t, sizeof t, "A hockey ROM, but not a version that's supported yet.");
     else if (s_files[i].kind == ROM_ZIP) snprintf(t, sizeof t, "Unzip it first, then pick the .bin or .md file inside.");
+    else if (s_files[i].kind == ROM_OURS) snprintf(t, sizeof t, "For other emulators. Here, play the PWHL from the main menu.");
     else if (s_files[i].kind == ROM_OTHER) snprintf(t, sizeof t, "This isn't one of the supported ROMs.");
     else snprintf(t, sizeof t, "In %s", fitted(s_folder, 44));
     help_line(t, c);
@@ -758,11 +1075,10 @@ static void draw_roms(void)
 static void draw_help(void)
 {
     static const char *const TITLE[HELP_PAGES] = { "Controls", "While You Play", "Good to Know" }; char t[128];
-    scene(PATTERN); sign(120, 8, 144, "How to Play", (C){ 176, 32, 40, 255 }, WHITE);
-    if (!s_pad_on) { sign(44, 8, 40, "Back", COAL, WHITE); }
+    scene(PATTERN);
     metal(36, 33, 312, 154); big_centred(36, 312, 39, TITLE[s_help], GOLD);
     text(46, 40, "<", s_help ? WHITE : DARK); text(332, 40, ">", s_help < HELP_PAGES - 1 ? WHITE : DARK);
-    spot(36, 28, 156, 164, ID_PREV); spot(192, 28, 156, 164, ID_NEXT); if (!s_pad_on) spot(36, 0, 58, 27, ID_BACK);
+    spot(36, 28, 156, 164, ID_PREV); spot(192, 28, 156, 164, ID_NEXT); signs("How to Play", TEAM[0]);
     if (s_help == 0) {
         static const struct { const char *what; int button; const char *key, *touch; } PAD[] = { { "Skate", B_DPAD, "Arrow keys", "Left side" }, { "A button", B_B, "Z", "A" },
             { "B: pass, switch player", B_A, "X", "B" }, { "C: shoot, burst, check", B_X, "C", "C" }, { "Pause and choose", B_START, "Enter", "Start" } };
@@ -786,7 +1102,7 @@ static void draw_help(void)
 
 static void draw_build(void)
 {
-    char t[160], pct[8]; int secs = (int)(SDL_GetTicks() - s_job_start) / 1000;
+    char t[160], pct[8]; int stop = s_failed ? 142 : 104, secs = (int)(SDL_GetTicks() - s_job_start) / 1000;
     scene(ARENA);
     if (s_failed) {
         metal(24, 24, 336, 104); big_centred(24, 336, 30, "That didn't work", RED); centred(24, 336, 44, "The end of the log, saved in data/build.log:", SOFT);
@@ -795,14 +1111,13 @@ static void draw_build(void)
             text(32, y, t, GRAY); y += 11;
         }
     } else {
-        resurfacer(54 + (int)((W - 70) * s_progress), 180);
+        resurfacer(54 + (int)((W - 70) * s_progress), 177);
         snprintf(pct, sizeof pct, "%d%%", (int)(s_progress * 100)); scoreboard(s_job_game, pct);
-        snprintf(t, sizeof t, "Building %s", SHORT[s_job_game]); big_centred(84, 216, 52, t, WHITE);
-        wrapped(88, 63, 208, s_step, CYAN, 1);
-        snprintf(t, sizeof t, "%d:%02d", secs / 60, secs % 60); if (width(s_step) <= 208) centred(84, 216, 75, t, SOFT);
+        char name[32], took[16]; snprintf(name, sizeof name, "Building %s", SHORT[s_job_game]); snprintf(took, sizeof took, "%d:%02d", secs / 60, secs % 60);
+        panel((const char *[]){ name, s_step, took }, (const C[]){ WHITE, CYAN, SOFT }, 3);
         metal(104, 122, 176, 26); box(104, 122, 176, 26, COAL); wrapped(108, 125, 168, s_then_play ? "The game starts by itself when it's done." : "You can play when it's done.", WHITE, 1);
     }
-    metal(144, s_failed ? 142 : 100, 96, 13); box(144, s_failed ? 142 : 100, 96, 13, BLACK); big_centred(144, 96, s_failed ? 145 : 103, s_failed ? "OK" : "Stop", WHITE); spot(140, s_failed ? 138 : 96, 104, 21, ID_BACK);
+    metal(144, stop, 96, 13); box(144, stop, 96, 13, BLACK); big_centred(144, 96, stop + 3, s_failed ? "OK" : "Stop", WHITE); spot(140, stop - 4, 104, 21, ID_BACK);
     prompts(204, &(Prompt){ s_failed ? B_A : B_B, s_failed ? "Enter" : "Esc", s_failed ? "OK" : "Stop" }, 1, INK);
 }
 
@@ -812,9 +1127,9 @@ static void draw_prompts(void)
     const char *a = NULL, *b = s_page == HOME ? PHONE ? "Leave" : "Quit" : s_page == ROMS && s_browsing ? "Up a folder" : "Back"; int i = s_sel - lead();
     if (s_page == HOME) a = s_sel < GAMES_N ? ((const char *[]){ "Choose the ROM", "Build and play", "Update and play", "Play" })[s_state[s_sel]] : s_sel == TO_QUIT ? "Quit" : "Open";
     else if (s_page == SETTINGS) a = s_sel + FIRST_SET < SETTINGS_N ? "Next" : "Add";
-    else if (s_page == ROMS) a = PHONE ? "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
+    else if (s_page == ROMS) a = s_sel == 2 && can_save() && !s_browsing ? "Save" : PHONE ? s_sel == 2 ? "Save" : s_sel ? s_getting < 0 ? "Get photos" : "Stop" : "Choose a file" : i < 0 ? "Open" : s_files[i].kind <= DIR_IN ? "Open folder" : "Use this ROM";
     else a = "Next page";
-    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : s_page == ROMS && PHONE ? NULL : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
+    const Prompt p[] = { { B_DPAD, "Arrows", s_page == SETTINGS ? "Move, change" : s_page == HELP ? "Turn pages" : "Move" }, { B_A, "Enter", a }, { B_B, "Esc", b } };
     prompts(204, p, LEN(p), s_page == HELP ? WHITE : INK);
 }
 
@@ -836,11 +1151,22 @@ static void draw(void)
 /* ---- doing things ---- */
 static void use_rom(const char *path)
 {
+    int added = 0; const char *name = strrchr(path, '/'); char t[120];
+    if (PHONE && name && strstr(name, ".added") && sscanf(name, "/pictures-%d.added", &added) == 1) {       /* LauncherActivity.java has put them in place */
+        snprintf(t, sizeof t, added == 1 ? "Added a PWHL picture." : "Added %d PWHL pictures.", added); note(t, GREEN); go(HOME); choose(PWHL); return;
+    }
+    if (PHONE && name && (strstr(name, ".getting") || strstr(name, ".got"))) {      /* Pictures.java says how it's going */
+        pictures_news(name);
+        return;
+    }
+    if (PHONE && name && !strcmp(name, "/rom.saved")) { say_saved(); return; }
+    if (PHONE && name && !strcmp(name, "/rom.unsaved")) { note("It couldn't be saved there. Try another place.", RED); return; }
     File keep[1]; int n = s_files_n; memcpy(keep, &s_files[FILES - 1], sizeof keep);
     s_files_n = FILES - 1; add_file(path, path, 0);
     File f = s_files_n == FILES ? s_files[FILES - 1] : (File){ .kind = ROM_OTHER }; s_files_n = n; memcpy(&s_files[FILES - 1], keep, sizeof keep);
     if (f.kind == ROM_GOOD) { start_build(f.game, path, 0); go(HOME); choose(f.game); }
     else if (f.kind == ROM_ZIP) note(PHONE ? "There's no ROM in that zip file." : "That's a zip file. Unzip it first, then pick the .bin or .md file inside.", GOLD);
+    else if (f.kind == ROM_OURS) note("That one is for other emulators. Here, play the PWHL from the main menu.", GOLD);
     else if (f.kind == ROM_HOCKEY) note("That's a hockey ROM, but not a version that's supported yet.", GOLD);
     else note("That isn't one of the supported ROMs.", GOLD);
 }
@@ -874,15 +1200,16 @@ static void click_row(int x)        /* x is where it was clicked, or -1 for a bu
 {
     s_note[0] = 0;
     if (s_page == HOME) {
-        if (s_sel < GAMES_N) { int g = s_sel; if (s_state[g] != NO_ROM) { play(g); return; } go(ROMS); if (!PHONE) for (int i = s_files_n - 1; i >= 0; i--) if (s_files[i].kind == ROM_GOOD && s_files[i].game == g) choose(lead() + i); }
+        if (s_sel < GAMES_N) { int g = s_sel; if (s_state[g] != NO_ROM) { play(g); return; } if (g == PWHL && !READY_MADE) return; go(ROMS); if (!PHONE) for (int i = s_files_n - 1; i >= 0; i--) if (s_files[i].kind == ROM_GOOD && s_files[i].game == ROM_OF(g)) choose(lead() + i); }
         else if (s_sel == TO_QUIT) s_quit = 1; else go(ROMS + s_sel - TO_ROMS);
     } else if (s_page == SETTINGS) {
         int i = s_sel + FIRST_SET;
         if (i < SETTINGS_N) change(i, x >= 200 && x < (PHONE ? 272 : 220) ? -1 : 1); else add_to_menu();
     } else if (s_page == HELP) s_help = (s_help + 1) % HELP_PAGES;
-    else if (PHONE) java("pickRom", "");
+    else if (PHONE) { if (!s_sel) java("pickRom", ""); else if (s_sel == 2) save_rom(); else if (s_getting < 0) get_pictures(1); else stop_pictures(); }
     else if (s_sel < lead()) {
-        if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
+        if (s_sel == 2) save_rom();
+        else if (s_browsing || !s_sel) { find_roms(); choose(s_files_n ? lead() : 1); }
         else { const char *home = getenv("HOME"); open_folder(s_folder[0] ? s_folder : home ? home : "/"); choose(lead()); }
     } else { File f = s_files[s_sel - lead()]; if (f.kind <= DIR_IN) { open_folder(f.path); choose(lead()); } else use_rom(f.path); }
 }
@@ -1003,6 +1330,8 @@ int main(int argc, char **argv)
 #else
     s_player = getenv("NHL94_PLAYER"); if (s_player && !*s_player) s_player = NULL;
 #endif
+    /* Android can restart this screen inside the same process, for example when the phone's colors change. The last run's wish to quit isn't ours. */
+    s_quit = 0; s_quit_asked = 0; s_getting = -1; s_play_at = 0; s_save_waits = 0; s_page = HOME; s_dir_x = s_dir_y = 0;
     if (argc < 2 || !realpath(argv[1], s_home) || chdir(s_home)) { fprintf(stderr, "Start this with NHL94-Launcher.sh\n"); return 1; }
     mkdir("data", 0755);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
@@ -1011,17 +1340,23 @@ int main(int argc, char **argv)
     s_draw = s_window ? SDL_CreateRenderer(s_window, -1, SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!s_draw) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowMinimumSize(s_window, W, H); SDL_RenderSetLogicalSize(s_draw, W, H);
+    /* and the last run's textures went with its window */
+    s_font = s_small = s_screen = s_large = s_plate = s_frame = s_panel = s_zamboni = s_letters = NULL; memset(s_scene, 0, sizeof s_scene);
     make_font(); make_scenes(); check_games(); load_settings(); find_roms();
     int any = 0; for (int g = 0; g < GAMES_N; g++) any |= s_state[g];
     if (!any) note("Welcome. Start by adding a game from your own ROM file.", WHITE);
+    first_pictures();
     while (!s_quit) {
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, s_dir_x || s_dir_y ? 10 : s_job || s_page == HOME ? 30 : 100)) do on_event(&e); while (SDL_PollEvent(&e));
-        tend_lean(); tend_build();
+        tend_lean(); tend_build(); tend_pictures();
+        if (s_save_waits && s_getting < 0) make_rom();
+        if (s_play_at && s_page != HOME) s_play_at = 0;       /* changed their mind */
+        if (s_play_at && (!s_logos_coming || SDL_TICKS_PASSED(SDL_GetTicks(), s_play_at))) { s_note[0] = 0; if (!logos_in()) note("Couldn't get every team logo, so the game drew its own. Are you online?", GOLD); play(PWHL); }
         if (s_quit_asked && SDL_GetTicks() - s_quit_asked >= 3000) { s_quit_asked = 0; if (strstr(s_note, "Press it again")) s_note[0] = 0; }
         draw();
     }
-    stop_build();
+    stop_build(); if (!PHONE) stop_pictures();
     SDL_Quit();
     return 0;
 }

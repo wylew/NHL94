@@ -4,9 +4,12 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only for the PWHL's logos and photos, and to leave them for Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Game"
-        android:appCategory="game" android:hardwareAccelerated="true" android:allowBackup="false">
+        android:appCategory="game" android:hardwareAccelerated="true" android:allowBackup="false" android:networkSecurityConfig="@xml/network">
         <activity android:name=".StartActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

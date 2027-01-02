@@ -2,7 +2,7 @@ name: Linux AppImage
 # Builds the AppImage on an older system, so it runs on most, and tries it with a test ROM of our own. No game code or ROM is involved.
 on:
   push:
-    branches: [main, playable]
+    branches: [main, playable, pwhl]
     tags: ['v*']
     paths: ['port/**', '.github/workflows/appimage.yml']
   workflow_dispatch:
